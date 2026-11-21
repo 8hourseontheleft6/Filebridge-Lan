@@ -1,8 +1,7 @@
 # 前端架构与迁移边界
 
-> 状态：**迁移进行中**。本文件描述目标分层、当前真实状态、临时例外清单和迁移规则。
-> 1.6.1 稳定基线（HEAD `924842b`）是本次重构的起点。
-> 目标分层尚未全部实现；文中「现状」与「目标」严格区分，不把目标写成已完成。
+> 状态：**迁移完成（1.6.2-preview.1）**。本文件描述目标分层、当前真实状态、临时例外清单和迁移规则。
+> 1.6.1 稳定基线（HEAD `924842b`）是本次重构的起点；F–I 完成后 allowlist 仍为 0。
 
 ## 1. 分层与依赖方向
 
@@ -228,7 +227,7 @@ Range/删除/静态页）、`events`（SSE/heartbeat）、`router`（仅路由�
 | F | Relay 模块 | 已完成（service/controller/两面板，9 个服务测试） |
 | G | Rust Hub 服务化 | 已完成（`hub/` 按职责拆分；TCP/UDP 端口冲突测试改用临时端口） |
 | H | Node Hub 服务化 + 双端契约 fixture | 已完成（`server/hub/` 按职责拆分 + Node/Rust 契约测试） |
-| I | 收尾、性能、可访问性、文档 | 待开始 |
+| I | 收尾、性能、可访问性、文档 | 已完成（自动化回归 + 文档；真机/安装包人工验收见 §9） |
 
 每个阶段结束时必须：测试通过 → `npm run check:architecture` 通过 → 审阅 diff → 单独提交。
 
@@ -275,3 +274,48 @@ npm run build
 4. `API_BASE` 只允许在 `src/platform/runtime.ts` 与 `src/api/**`；
 5. `new EventSource(` 只允许在 `src/features/**` 的事件传输模块；
 6. `src/api/**` 不得 import react/features/components/http/App；`src/platform/**` 不得 import react/features/components；feature service 不得 import react/components。
+
+## 8. 最终调用链
+
+| 能力 | UI | Controller | Service | API / Platform | Hub |
+|---|---|---|---|---|---|
+| session / 配对 | `PairingDetails`、`HttpTransfer` | `useSessionController` | `sessionService` | `sessionApi`、`platform/tauri` | `/api/session`、`/api/pair`、`/api/session/rotate` |
+| 文件列表 / 删除 | `FileListCard` | `useFilesController` | `filesService` | `filesApi` / `httpClient` | `/api/files` |
+| 上传 / 续传 | `FileListCard`、`TransferProgress` | `useUploadController` | `uploadsService` | `uploadApi`（XHR + Safari fetch/Blob） | `/api/upload/chunk` |
+| 下载 / 保存 | `FileListCard`、`TransferProgress` | `useDownloadController` | `downloadService` | `filesApi.fileDownloadUrl`、`platform/tauri` | `/api/files/:id` + Tauri 保存 |
+| 在线 / SSE | `HttpTransfer` 状态条 | `useHubConnection` | `connectionService`、`hubEventService` | `infoApi`、`filesApi.fileEventsUrl` | `/api/info`、`/api/events` |
+| 连接请求 / 附近电脑 | `NearbyComputers`、`ConnectApproval` | `useConnectRequest`、`useHostApproval`、`useNearbyComputers` | — | `connectionApi`、`platform/tauri` | `/api/connect/requests` |
+| 文字同步 | `ClipboardPanel` | `useClipboardController` | `clipboardService` | `clipboardApi`、`platform/tauri` | `/api/clipboard` |
+| Relay（实验） | `RelaySendPanel`、`RelayReceivePanel` | `useRelayTransfer` | `relayService` | `relayApi`、`relay/crypto` | Bridge Relay |
+| 设置 / 网络门禁 | `SettingsPanel`、`NetworkWarning` | `useSettings`、`useNetworkGate` | `settingsService`、`networkService` | `networkApi`、`platform/tauri` | — |
+
+页面组件（`App`、`HttpTransfer`）只做布局、模式切换、确认框与 toast；所有网络/协议细节在
+service/API/platform 之下。Node Hub 与 Rust Hub 由 `npm run test:contract` 使用同一套断言验证。
+
+## 9. 验证状态
+
+自动化（本轮最终回归，1.6.2-preview.1 代码）：
+
+| 命令 | 结果 |
+|---|---|
+| `npm run check:architecture` | 通过，77 文件，allowlist 0 |
+| `npm run check` / `npm run build` | 通过 |
+| `npm run test:api` | 21/21 |
+| `npm run test:features` | 93/93（含 relay 9 项） |
+| `npm run test:connection` / `test:offsets` / `test:clipboard` / `test:lan` | 通过 |
+| `npm run test:hub` | `HUB_SMOKE_OK`、`RESUME_SMOKE_OK` |
+| `npm run test:contract` | `HUB_CONTRACT_OK node/rust/both` |
+| `npm run test:bridge` | `BRIDGE_SMOKE_OK` |
+| `npm run test:version` | `VERSION_OK` |
+| `cargo test` / `cargo check` | 44 passed / 2 ignored；check 通过（仅既有 deprecation 警告） |
+| `git diff --check` | 通过 |
+
+仍需人工验收（自动化不能替代）：
+- 两台真实 Windows 电脑的发现、主机批准、文件传输；
+- 当前 HEAD 构建在真实 iPhone Safari 的扫码、分块上传、取消/续传；
+- Public/未知网络门禁与切回 Private 的自动恢复；
+- 本轮 NSIS 安装包的 UAC/防火墙规则（只允许 Domain/Private）；不自动运行安装器；
+- Relay 真实 WAN（仍为实验性，未验证）。
+
+用户此前对 Safari 上传的确认属于历史构建证据，不代表本轮 1.6.2-preview.1 安装包已重新真机验证。
+

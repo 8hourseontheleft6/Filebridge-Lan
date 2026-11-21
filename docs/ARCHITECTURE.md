@@ -1,6 +1,6 @@
 # Filebridge-Lan 架构
 
-> 1.6.0 现状：局域网 HTTP Hub + 配对码/bearer token + 分块续传 + 文字同步；跨网络加密中继为实验性。WebRTC 房间已移除。
+> 1.6.2-preview.1 现状：局域网 HTTP Hub + 配对码/bearer token + 分块续传 + 文字同步；跨网络加密中继为实验性。WebRTC 房间已移除。
 
 ## 局域网
 
@@ -66,20 +66,20 @@ Bridge Relay（:43000，HTTPS 反向代理）
 | Node Hub（开发/自托管） | `server/hub.mjs` + `server/hub/` |
 | 加密中继服务 | `server/bridge.mjs` |
 
-## 当前代码结构（1.6.1 基线）
+## 当前代码结构（1.6.2-preview.1）
 
-前端仍以「组件直接通信」为主，分层重构正在进行，详见 `FRONTEND-ARCHITECTURE.md`。
+前端已完成 E–F 分层，Hub 已完成 G–H 拆分：
 
 | 文件 | 行数 | 当前职责 |
 |---|---|---|
-| `src/http/HttpTransfer.tsx` | 2236 | session/token、文件列表、上传队列、分块与续传、下载、SSE、Tauri 调用、速率统计、UI |
+| `src/http/HttpTransfer.tsx` | 904 | 页面编排、速率统计、presence、连接卡与 toast |
 | `src/features/relay/RelayTransfer.tsx` | 110 | 中继传输 UI 组合；service/controller 见 `features/relay/` |
-| `src/App.tsx` | 402 | 布局 + 网络门禁（直接 `invoke`） |
-| `src/http/ClipboardPanel.tsx` | 379 | 文字同步 UI + `fetch`/`invoke` + 轮询 |
-| `src/components/SettingsPanel.tsx` | 202 | 设置 UI + `invoke` |
-| `src/http/NearbyComputers.tsx` | 143 | 附近电脑 UI + `invoke` 轮询 |
+| `src/App.tsx` | 371 | 布局与模式切换；网络门禁在 `useNetworkGate` |
+| `src/http/ClipboardPanel.tsx` | 157 | 文字同步 UI；逻辑在 `features/clipboard/` |
+| `src/components/SettingsPanel.tsx` | 132 | 设置 UI；逻辑在 `features/settings/` |
+| `src/http/NearbyComputers.tsx` | 93 | 附近电脑 UI；轮询在 `useNearbyComputers` |
 | `src-tauri/src/hub/` | 2112 | Rust Hub 按职责拆分（详见下节） |
-| `server/hub.mjs` + `server/hub/` | 1529 | Node Hub：入口 + 按职责拆分（详见下节） |
+| `server/hub.mjs` + `server/hub/` | 1529 | Node Hub 按职责拆分（详见下节） |
 
 已拆分的边界（保留复用）：`src/lib/clipboard.ts`、`src/lib/uploadOffsets.ts`、
 `src/lib/connectionMonitor.ts`、`src/http/connect.ts`、`src/features/relay/relayApi.ts`、
