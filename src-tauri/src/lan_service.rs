@@ -255,6 +255,36 @@ mod tests {
     use crate::network_profile::NetworkProfileStatus;
     use std::net::Ipv4Addr;
 
+    /// Restores `FILEBRIDGE_DISCOVERY_PORT` even when an assertion panics, so a
+    /// failed test cannot leak the environment into the rest of the process.
+    struct DiscoveryPortGuard {
+        previous: Option<String>,
+    }
+
+    impl Drop for DiscoveryPortGuard {
+        fn drop(&mut self) {
+            match self.previous.take() {
+                Some(value) => std::env::set_var("FILEBRIDGE_DISCOVERY_PORT", value),
+                None => std::env::remove_var("FILEBRIDGE_DISCOVERY_PORT"),
+            }
+        }
+    }
+
+    fn use_discovery_port(port: u16) -> DiscoveryPortGuard {
+        let previous = std::env::var("FILEBRIDGE_DISCOVERY_PORT").ok();
+        std::env::set_var("FILEBRIDGE_DISCOVERY_PORT", port.to_string());
+        DiscoveryPortGuard { previous }
+    }
+
+    /// Never touch the production UDP 42081: tests must not disturb a running
+    /// FileBridge or fail just because it is running.
+    fn use_ephemeral_discovery_port() -> DiscoveryPortGuard {
+        let probe = std::net::UdpSocket::bind(("0.0.0.0", 0)).expect("probe discovery udp");
+        let port = probe.local_addr().expect("probe discovery addr").port();
+        drop(probe);
+        use_discovery_port(port)
+    }
+
     #[derive(Debug, PartialEq)]
     enum Decision {
         Start,
@@ -338,6 +368,7 @@ mod tests {
     #[tokio::test]
     async fn tcp_port_conflict_reports_error_and_recovers_after_release() {
         let _guard = SERVICE_TEST_LOCK.lock().unwrap();
+        let _discovery_port = use_ephemeral_discovery_port();
         let root = std::env::current_dir().unwrap().join(format!(
             ".filebridge-service-test-{}",
             uuid::Uuid::new_v4()
@@ -366,8 +397,7 @@ mod tests {
         std::fs::create_dir_all(&root).expect("temp dir");
         let occupied = std::net::UdpSocket::bind(("0.0.0.0", 0)).expect("probe udp");
         let discovery_port = occupied.local_addr().expect("probe addr").port();
-        let previous = std::env::var("FILEBRIDGE_DISCOVERY_PORT").ok();
-        std::env::set_var("FILEBRIDGE_DISCOVERY_PORT", discovery_port.to_string());
+        let _discovery_port_guard = use_discovery_port(discovery_port);
         let tcp = std::net::TcpListener::bind(("0.0.0.0", 0)).expect("free tcp");
         let port = tcp.local_addr().expect("tcp addr").port();
         drop(tcp);
@@ -379,10 +409,6 @@ mod tests {
         state.start_runtime().expect("service should recover");
         assert!(state.status().running);
         state.stop_runtime().await;
-        match previous {
-            Some(value) => std::env::set_var("FILEBRIDGE_DISCOVERY_PORT", value),
-            None => std::env::remove_var("FILEBRIDGE_DISCOVERY_PORT"),
-        }
         let _ = std::fs::remove_dir_all(root);
     }
 

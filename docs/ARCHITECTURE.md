@@ -58,7 +58,7 @@ Bridge Relay（:43000，HTTPS 反向代理）
 | 组件 | 位置 |
 |---|---|
 | Tauri 桌面壳 | `src-tauri/` |
-| Rust Hub | `src-tauri/src/hub.rs` |
+| Rust Hub | `src-tauri/src/hub/` |
 | 原生保存/下载目录 | `src-tauri/src/downloads.rs` |
 | React UI | `src/` |
 | HTTP 直传 | `src/http/HttpTransfer.tsx` |
@@ -78,12 +78,31 @@ Bridge Relay（:43000，HTTPS 反向代理）
 | `src/http/ClipboardPanel.tsx` | 379 | 文字同步 UI + `fetch`/`invoke` + 轮询 |
 | `src/components/SettingsPanel.tsx` | 202 | 设置 UI + `invoke` |
 | `src/http/NearbyComputers.tsx` | 143 | 附近电脑 UI + `invoke` 轮询 |
-| `src-tauri/src/hub.rs` | 1874 | Rust Hub：路由、鉴权、状态、文件存取、上传/下载、剪贴板、连接请求 |
+| `src-tauri/src/hub/` | 2112 | Rust Hub 按职责拆分（详见下节） |
 | `server/hub.mjs` | 1156 | Node Hub：与 Rust 相同的领域混在一个文件 |
 
 已拆分的边界（保留复用）：`src/lib/clipboard.ts`、`src/lib/uploadOffsets.ts`、
 `src/lib/connectionMonitor.ts`、`src/http/connect.ts`、`src/features/relay/relayApi.ts`、
 `src-tauri/src/{clipboard,downloads,network_profile,discovery,lan_service}.rs`。
+
+## Rust Hub 模块（阶段 G）
+
+`src-tauri/src/hub.rs` 已按职责拆为 `src-tauri/src/hub/`，路由、外部行为和协议不变：
+
+| 文件 | 行数 | 职责 |
+|---|---|---|
+| `mod.rs` | 869 | 共享状态/类型、`new`、router、serve 生命周期、测试 |
+| `auth.rs` | 284 | 配对码、pair/session、bearer token、Host/Origin 门禁 |
+| `connect.rs` | 291 | 连接请求创建/查询/主机批准、pending 上限与限流 |
+| `clipboard.rs` | 97 | 文字同步读/写/清空/开关 |
+| `uploads.rs` | 358 | 流式上传、分块续传、状态/取消、分片诊断 |
+| `files.rs` | 185 | 文件列表、下载/Range、删除、文件名清洗 |
+| `events.rs` | 28 | SSE 上传事件与 heartbeat |
+
+测试只使用临时端口：`FILEBRIDGE_DISCOVERY_PORT` 指向空闲 UDP 端口，并由 guard 在
+结束或 panic 时恢复；TCP 测试绑定 `:0`。因此本机运行中的 FileBridge（UDP 42081）不再
+干扰测试。TCP/UDP 端口冲突、失败后恢复、停止与目录清理由 `lan_service` 测试覆盖。
+
 
 ## 目标结构（重构进行中，尚未实现）
 

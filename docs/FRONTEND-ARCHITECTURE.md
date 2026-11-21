@@ -53,7 +53,7 @@ Node Hub / Rust Hub（同一 HTTP 契约）
 | `src/lib/connectionMonitor.ts` | 心跳陈旧、探测失败阈值 | `features/connection/` 复用 |
 | `src/http/connect.ts` | 连接请求 HTTP | `api/connectionApi.ts` |
 | `src/features/relay/relayApi.ts` | Relay HTTP 唯一出口 | 已归入 `features/relay`（阶段 F） |
-| `src-tauri/src/clipboard.rs` `downloads.rs` `network_profile.rs` `discovery.rs` `lan_service.rs` | Rust 侧已拆分的能力 | 保留，Hub 服务化后继续复用 |
+| `src-tauri/src/hub/`（mod/auth/connect/clipboard/uploads/files/events） | Rust Hub 已按职责拆分 | 保留，服务化后继续复用 |
 
 ### 3.2 仍承担过多职责的文件
 
@@ -207,7 +207,7 @@ tab、配置持久化、发送/接收状态、取消、卸载时 abort、对象 
 | D | 设置、网络门禁、连接模块 | 已完成 |
 | E | HttpTransfer 拆分：E1 session、E2 files、E3 upload、E4 download、E5 SSE、E6 UI | E1–E6 已完成，allowlist 归零 |
 | F | Relay 模块 | 已完成（service/controller/两面板，9 个服务测试） |
-| G | Rust Hub 服务化 | 待开始 |
+| G | Rust Hub 服务化 | 已完成（`hub/` 按职责拆分；TCP/UDP 端口冲突测试改用临时端口） |
 | H | Node Hub 服务化 + 双端契约 fixture | 待开始 |
 | I | 收尾、性能、可访问性、文档 | 待开始 |
 
