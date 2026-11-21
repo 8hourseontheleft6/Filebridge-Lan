@@ -55,6 +55,9 @@ jobs:
       - name: Hub smoke tests
         run: npm run test:hub
 
+      - name: Node/Rust Hub contract tests
+        run: npm run test:contract
+
       - name: Bridge smoke tests
         run: npm run test:bridge
 

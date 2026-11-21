@@ -208,7 +208,7 @@ tab、配置持久化、发送/接收状态、取消、卸载时 abort、对象 
 | E | HttpTransfer 拆分：E1 session、E2 files、E3 upload、E4 download、E5 SSE、E6 UI | E1–E6 已完成，allowlist 归零 |
 | F | Relay 模块 | 已完成（service/controller/两面板，9 个服务测试） |
 | G | Rust Hub 服务化 | 已完成（`hub/` 按职责拆分；TCP/UDP 端口冲突测试改用临时端口） |
-| H | Node Hub 服务化 + 双端契约 fixture | 待开始 |
+| H | Node Hub 服务化 + 双端契约 fixture | 进行中（双端契约测试已加入；Node 按职责拆分待续） |
 | I | 收尾、性能、可访问性、文档 | 待开始 |
 
 每个阶段结束时必须：测试通过 → `npm run check:architecture` 通过 → 审阅 diff → 单独提交。
