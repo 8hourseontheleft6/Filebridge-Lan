@@ -174,9 +174,15 @@ Authorization: Bearer <token>
 
 ```bash
 npm run test:hub
+npm run test:contract   # 同一套断言分别跑 Node 与 Rust Hub
 ```
 
-覆盖：配对码、Host/Origin、配对 token、401、上传/SHA-256、分块续传（真实 offset 校正）、下载、Range、空文件、文件名清洗、CORS、删除、轮换、配对限流。
+`test:hub` 覆盖：配对码、Host/Origin、配对 token、401、上传/SHA-256、分块续传（真实 offset 校正）、下载、Range、空文件、文件名清洗、CORS、删除、轮换、配对限流。
+
+`test:contract` 启动两个临时 Hub（随机端口、临时数据目录），覆盖 `/api/info` 版本、未授权/失效
+token、Host/Origin 拒绝、主机批准/拒绝/过期/重复决定、pending 上限、文件上传/下载/Range/删除、
+409 真实 offset、SHA-256、剪贴板权限/大小/去重/source、SSE upload 事件与 5s heartbeat。
+测试只用专用临时目录与临时端口，不接触运行中的 Filebridge-Lan。
 
 ## 8. 电脑互联（1.5.3）
 
@@ -189,7 +195,7 @@ npm run test:hub
 | GET | `/api/connect/requests/:id` | `X-Connect-Secret` | 发起方查询 pending/approved/denied/expired；批准后返回 token |
 | POST | `/api/connect/requests/:id/decision` | 仅 loopback | body `{ "approve": true/false }`；重复决策返回 409 |
 
-请求默认 **60 秒**过期，只能批准一次；pending 上限 8；创建请求按 IP 10 次/分钟 + 全局 120 次/分钟限流。请求 secret 和 token 不写入日志。
+请求默认 **60 秒**过期，只能批准一次；pending 上限 8；创建请求按 IP 10 次/分钟 + 全局 120 次/分钟限流。请求 secret 和 token 不写入日志。创建成功返回 **201**；重复决策返回 **409**；过期后决策返回 **410**。
 
 ### 局域网发现
 

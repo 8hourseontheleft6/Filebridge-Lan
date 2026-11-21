@@ -231,7 +231,8 @@ pub(super) async fn upload_chunk(
         return Err(ApiError::new(
             StatusCode::CONFLICT,
             format!("offset mismatch: {existing}"),
-        ));
+        )
+        .with_field("offset", existing));
     }
 
     let mut options = OpenOptions::new();

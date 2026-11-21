@@ -126,11 +126,19 @@ async fn create_connect_token(state: &HubState) -> (String, u64) {
     (token, expires_ms)
 }
 
+fn connect_ttl() -> Duration {
+    std::env::var("FILEBRIDGE_CONNECT_TTL_MS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .map(Duration::from_millis)
+        .unwrap_or_else(|| Duration::from_secs(60))
+}
+
 pub(super) async fn create_connect_request(
     State(state): State<HubState>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     Json(body): Json<ConnectRequestInput>,
-) -> ApiResult<Json<ConnectRequestCreated>> {
+) -> ApiResult<(StatusCode, Json<ConnectRequestCreated>)> {
     if connect_limited(&state, addr.ip()).await {
         return Err(ApiError::new(
             StatusCode::TOO_MANY_REQUESTS,
@@ -156,8 +164,9 @@ pub(super) async fn create_connect_request(
         Uuid::new_v4().simple()
     );
     let now = Instant::now();
-    let expires_at = now + Duration::from_secs(60);
-    let expires_ms = now_ms() + 60_000;
+    let ttl = connect_ttl();
+    let expires_at = now + ttl;
+    let expires_ms = now_ms() + ttl.as_millis() as u64;
     let request = ConnectRequest {
         id: id.clone(),
         secret: secret.clone(),
@@ -171,11 +180,14 @@ pub(super) async fn create_connect_request(
         token_expires_at: None,
     };
     requests.insert(id.clone(), request);
-    Ok(Json(ConnectRequestCreated {
-        request_id: id,
-        request_secret: secret,
-        expires_at: expires_ms,
-    }))
+    Ok((
+        StatusCode::CREATED,
+        Json(ConnectRequestCreated {
+            request_id: id,
+            request_secret: secret,
+            expires_at: expires_ms,
+        }),
+    ))
 }
 
 pub(super) async fn list_connect_requests(

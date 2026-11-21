@@ -165,15 +165,24 @@ struct ApiError {
     status: StatusCode,
     message: String,
     code: Option<&'static str>,
+    extra: Option<serde_json::Map<String, serde_json::Value>>,
 }
 
 impl ApiError {
     fn new(status: StatusCode, message: impl Into<String>) -> Self {
-        Self { status, message: message.into(), code: None }
+        Self { status, message: message.into(), code: None, extra: None }
     }
 
     fn with_code(status: StatusCode, message: impl Into<String>, code: &'static str) -> Self {
-        Self { status, message: message.into(), code: Some(code) }
+        Self { status, message: message.into(), code: Some(code), extra: None }
+    }
+
+    /// Add a contract field (for example the real offset on a 409 response).
+    fn with_field(mut self, key: &str, value: impl Into<serde_json::Value>) -> Self {
+        self.extra
+            .get_or_insert_with(serde_json::Map::new)
+            .insert(key.to_string(), value.into());
+        self
     }
 
     fn bad_request(message: impl Into<String>) -> Self {
@@ -198,6 +207,13 @@ impl IntoResponse for ApiError {
         let mut payload = serde_json::json!({ "error": self.message });
         if let Some(code) = self.code {
             payload["code"] = serde_json::Value::String(code.to_string());
+        }
+        if let Some(extra) = self.extra {
+            if let Some(object) = payload.as_object_mut() {
+                for (key, value) in extra {
+                    object.insert(key, value);
+                }
+            }
         }
         (self.status, Json(payload)).into_response()
     }
