@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.6.2-preview.1 - Preview (2026-11-21)
+
+架构维护 Preview，不新增产品功能、不做视觉改版。
+
+- Relay 前端分层：`features/relay/`（relayApi/crypto/types/service/controller/两面板），`RelayTransfer` 604 → 110；新增 9 个服务测试
+- Rust Hub 拆分：`hub/{mod,auth,connect,clipboard,uploads,files,events}`，HTTP 行为不变
+- Node Hub 拆分：`server/hub.mjs` 1281 → 61 行入口，业务进入 `server/hub/`
+- 新增 `npm run test:contract`：同一套断言验证 Node/Rust Hub（info/401/Host/Origin/主机批准/过期/重复决定/pending/上传 409 offset/续传/SHA-256/Range/剪贴板/SSE）
+- 修复双端差异：Rust connect 创建 200 → 201；Rust 409 补 `offset` 字段
+- Rust 端口冲突测试改用临时端口，运行中的 FileBridge UDP 42081 不再干扰
+- 无协议、加密、大小限制、TTL、Public/Private 门禁变更；安装包未签名，真机验收见发布说明
+
 ## 1.6.1 - 2026-11-15
 
 1.6.1 稳定版，基于通过验收的 1.6.1-preview.1 代码，仅做版本与发布文档变更。
