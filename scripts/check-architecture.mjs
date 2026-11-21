@@ -54,9 +54,9 @@ const RULES = [
   {
     id: 'http-fetch',
     description:
-      'fetch() is only allowed in src/api/**, src/features/** and the relay HTTP exit (src/relay/api.ts)',
+      'fetch() is only allowed in src/api/** and src/features/**',
     matches: (line) => /\bfetch\s*\(/.test(line),
-    allowedFiles: ['src/relay/api.ts'],
+    allowedFiles: [],
     allowedPrefixes: ['src/api/', 'src/features/'],
   },
   {

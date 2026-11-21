@@ -52,7 +52,7 @@ Node Hub / Rust Hub（同一 HTTP 契约）
 | `src/lib/uploadOffsets.ts` | offset 校正纯函数 | `features/uploads/` 复用 |
 | `src/lib/connectionMonitor.ts` | 心跳陈旧、探测失败阈值 | `features/connection/` 复用 |
 | `src/http/connect.ts` | 连接请求 HTTP | `api/connectionApi.ts` |
-| `src/relay/api.ts` | Relay HTTP 唯一出口 | 保持，归入 `features/relay/relayApi.ts` 或保留原地 |
+| `src/features/relay/relayApi.ts` | Relay HTTP 唯一出口 | 已归入 `features/relay`（阶段 F） |
 | `src-tauri/src/clipboard.rs` `downloads.rs` `network_profile.rs` `discovery.rs` `lan_service.rs` | Rust 侧已拆分的能力 | 保留，Hub 服务化后继续复用 |
 
 ### 3.2 仍承担过多职责的文件
@@ -60,7 +60,6 @@ Node Hub / Rust Hub（同一 HTTP 契约）
 | 文件 | 行数 | 混合的职责 |
 |---|---|---|
 | `src/http/HttpTransfer.tsx` | 904 | 速率统计、presence、页面编排与连接卡（session/pairing E1、文件列表 E2、上传 E3、下载 E4、连接/SSE E5、卡片 UI E6 已迁出） |
-| `src/relay/RelayTransfer.tsx` | 554 | UI + 加密分片 + 传输状态机 |
 
 已迁移（阶段 C）：`src/http/ClipboardPanel.tsx` 从 404 行降到 142 行，只剩布局与本地输入状态；
 通信与同步逻辑进入 `src/features/clipboard/`（controller 293 行、service 243 行、types 20 行），
@@ -163,6 +162,26 @@ E5 完成后 HttpTransfer 不再直接使用 `fetch` / `API_BASE` / `EventSource
 
 阶段 E 收口：E1–E6 完成，HttpTransfer 1275 → 904，allowlist 保持 0。
 
+已迁移（阶段 F）：
+
+| 项 | 迁移前 | 迁移后 |
+|---|---|---|
+| `src/relay/RelayTransfer.tsx` | 604 | **110** |
+| Relay API / AES-GCM 分片 | `src/relay/{api,crypto}.ts` | `features/relay/{relayApi,crypto}.ts`（移动，算法与参数不变） |
+| 配置校验、加密上传、下载解密、SHA-256/大小校验、取消 | 内联在组件中 | `features/relay/relayService.ts` |
+| 发送/接收状态、AbortController、对象 URL 与定时器清理 | 内联在组件中 | `features/relay/useRelayTransfer.ts` |
+| 发送步骤 / 接收面板 JSX | 内联在组件中 | `features/relay/{RelaySendPanel,RelayReceivePanel}.tsx` |
+
+`relayService.ts` 的职责：Relay 地址规则（非 loopback 必须 HTTPS、公网必须 access token）、
+4 MB 分片循环、明文 SHA-256、完整链接生成、下载分片解密、总大小与 SHA-256 校验；网络调用通过
+可注入的 `RelayTransport`（默认 HTTP 实现），测试可替换为内存实现。`useRelayTransfer.ts` 负责
+tab、配置持久化、发送/接收状态、取消、卸载时 abort、对象 URL 60s 后 revoke 及卸载清理。
+`RelayTransfer.tsx` 只组合警告、tab 与两个面板。
+
+新增 9 个服务测试：配置与 loopback 判定、进度/错误文案、分片顺序与链接、取消、接收往返、
+篡改分片、大小与 SHA-256 不匹配、元数据查询。Relay 仍为实验性；本轮只做本地/离线验证，
+未连接公网 Relay，也未推进 WAN 验收。
+
 删除的旧文件：`src/http/connect.ts`（并入 `src/api/connectionApi.ts`）、`src/lib/hub.ts`
 （运行环境判断与 `API_BASE` → `platform/runtime.ts`；`fetchHubInfo` → `api/infoApi.ts`；
 手机地址函数 → `features/network/lanAddress.ts`）。
@@ -187,7 +206,7 @@ E5 完成后 HttpTransfer 不再直接使用 `fetch` / `API_BASE` / `EventSource
 | C | 剪贴板纵向切片（api/service/controller + 面板改造） | 已完成（UI 四态回归待补） |
 | D | 设置、网络门禁、连接模块 | 已完成 |
 | E | HttpTransfer 拆分：E1 session、E2 files、E3 upload、E4 download、E5 SSE、E6 UI | E1–E6 已完成，allowlist 归零 |
-| F | Relay 模块 | 待开始 |
+| F | Relay 模块 | 已完成（service/controller/两面板，9 个服务测试） |
 | G | Rust Hub 服务化 | 待开始 |
 | H | Node Hub 服务化 + 双端契约 fixture | 待开始 |
 | I | 收尾、性能、可访问性、文档 | 待开始 |
@@ -233,7 +252,7 @@ npm run build
 
 1. `invoke(` 与 `@tauri-apps/api/core` 只允许在 `src/platform/tauri.ts`；
 2. `@tauri-apps/api/event` 只允许在 `src/platform/tauriEvents.ts`；
-3. `fetch(` 只允许在 `src/api/**`、`src/features/**` 和 `src/relay/api.ts`；
+3. `fetch(` 只允许在 `src/api/**`、`src/features/**`；
 4. `API_BASE` 只允许在 `src/platform/runtime.ts` 与 `src/api/**`；
 5. `new EventSource(` 只允许在 `src/features/**` 的事件传输模块；
 6. `src/api/**` 不得 import react/features/components/http/App；`src/platform/**` 不得 import react/features/components；feature service 不得 import react/components。

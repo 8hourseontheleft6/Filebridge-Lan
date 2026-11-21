@@ -62,7 +62,7 @@ Bridge Relay（:43000，HTTPS 反向代理）
 | 原生保存/下载目录 | `src-tauri/src/downloads.rs` |
 | React UI | `src/` |
 | HTTP 直传 | `src/http/HttpTransfer.tsx` |
-| 跨网络中继客户端 | `src/relay/` |
+| 跨网络中继客户端 | `src/features/relay/` |
 | Node Hub（开发/自托管） | `server/hub.mjs` |
 | 加密中继服务 | `server/bridge.mjs` |
 
@@ -73,7 +73,7 @@ Bridge Relay（:43000，HTTPS 反向代理）
 | 文件 | 行数 | 当前职责 |
 |---|---|---|
 | `src/http/HttpTransfer.tsx` | 2236 | session/token、文件列表、上传队列、分块与续传、下载、SSE、Tauri 调用、速率统计、UI |
-| `src/relay/RelayTransfer.tsx` | 554 | 中继传输 UI + 加密分片状态机 |
+| `src/features/relay/RelayTransfer.tsx` | 110 | 中继传输 UI 组合；service/controller 见 `features/relay/` |
 | `src/App.tsx` | 402 | 布局 + 网络门禁（直接 `invoke`） |
 | `src/http/ClipboardPanel.tsx` | 379 | 文字同步 UI + `fetch`/`invoke` + 轮询 |
 | `src/components/SettingsPanel.tsx` | 202 | 设置 UI + `invoke` |
@@ -82,7 +82,7 @@ Bridge Relay（:43000，HTTPS 反向代理）
 | `server/hub.mjs` | 1156 | Node Hub：与 Rust 相同的领域混在一个文件 |
 
 已拆分的边界（保留复用）：`src/lib/clipboard.ts`、`src/lib/uploadOffsets.ts`、
-`src/lib/connectionMonitor.ts`、`src/http/connect.ts`、`src/relay/api.ts`、
+`src/lib/connectionMonitor.ts`、`src/http/connect.ts`、`src/features/relay/relayApi.ts`、
 `src-tauri/src/{clipboard,downloads,network_profile,discovery,lan_service}.rs`。
 
 ## 目标结构（重构进行中，尚未实现）

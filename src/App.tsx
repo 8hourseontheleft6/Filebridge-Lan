@@ -2,12 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { HttpTransfer } from './http/HttpTransfer';
 import { HostApprovalGate } from './http/HostApprovalGate';
-import { RelayTransfer } from './relay/RelayTransfer';
+import { RelayTransfer } from './features/relay/RelayTransfer';
 import { SettingsPanel } from './components/SettingsPanel';
 import { NetworkWarning } from './components/NetworkWarning';
 import { Icon } from './components/Icon';
 import { BrandMark } from './components/BrandMark';
-import { isRelayHosted, parseRelayHash } from './relay/api';
+import { isRelayHosted, parseRelayHash } from './features/relay/relayApi';
 import { isTauriHost } from './platform/runtime';
 import { useNetworkGate } from './features/network/useNetworkGate';
 

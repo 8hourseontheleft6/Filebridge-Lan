@@ -1,39 +1,9 @@
-import { isTauriHost } from '../platform/runtime';
+import { isTauriHost } from '../../platform/runtime';
+import type { CreatedTransfer, RelayLink, RelayMeta } from './types';
 
 const RELAY_STORAGE_KEY = 'filebridge_relay_base';
+const RELAY_ACCESS_KEY = 'filebridge_relay_access_token';
 export const DEFAULT_RELAY_BASE = 'http://127.0.0.1:43000';
-
-export interface CreatedTransfer {
-  id: string;
-  code: string;
-  uploadToken: string;
-  downloadToken: string;
-  name: string;
-  size: number;
-  chunkSize: number;
-  chunks: number;
-  expiresAt: number;
-  publicUrl: string;
-}
-
-export interface RelayMeta {
-  id: string;
-  code: string;
-  name: string;
-  size: number;
-  chunkSize: number;
-  chunks: number;
-  completed: boolean;
-  createdAt: number;
-  expiresAt: number;
-}
-
-export interface RelayLink {
-  code: string;
-  key: string;
-  token: string;
-  hash: string;
-}
 
 export function normalizeRelayBase(raw: string): string {
   const value = raw.trim().replace(/\/+$/, '');
@@ -66,6 +36,22 @@ export function saveRelayBase(value: string): string {
   const base = normalizeRelayBase(value);
   window.localStorage.setItem(RELAY_STORAGE_KEY, base);
   return base;
+}
+
+export function loadRelayAccessToken(): string {
+  try {
+    return window.localStorage.getItem(RELAY_ACCESS_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function storeRelayAccessToken(value: string): void {
+  try {
+    window.localStorage.setItem(RELAY_ACCESS_KEY, value);
+  } catch {
+    // Storage can be unavailable in private modes; the token stays in memory.
+  }
 }
 
 export function parseRelayHash(hash = window.location.hash): RelayLink | null {
