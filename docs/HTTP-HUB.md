@@ -2,7 +2,7 @@
 
 > 状态：Node + Rust 双实现；Rust 已内嵌 Tauri
 > 端口：`42080`（只有 Hub，不再有 42070 信令）
-> 代码：`server/hub.mjs`（Node）· `src-tauri/src/hub.rs`（Rust）· 前端：`src/http/HttpTransfer.tsx` · 冒烟测试：`scripts/hub-smoke.mjs`
+> 代码：`server/hub.mjs`（入口）+ `server/hub/`（按职责拆分）· `src-tauri/src/hub/`（Rust）· 前端：`src/http/HttpTransfer.tsx` · 冒烟测试：`scripts/hub-smoke.mjs`
 
 ## 1. 为什么是 HTTP
 

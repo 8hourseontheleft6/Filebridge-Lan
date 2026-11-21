@@ -63,7 +63,7 @@ Bridge Relay（:43000，HTTPS 反向代理）
 | React UI | `src/` |
 | HTTP 直传 | `src/http/HttpTransfer.tsx` |
 | 跨网络中继客户端 | `src/features/relay/` |
-| Node Hub（开发/自托管） | `server/hub.mjs` |
+| Node Hub（开发/自托管） | `server/hub.mjs` + `server/hub/` |
 | 加密中继服务 | `server/bridge.mjs` |
 
 ## 当前代码结构（1.6.1 基线）
@@ -79,7 +79,7 @@ Bridge Relay（:43000，HTTPS 反向代理）
 | `src/components/SettingsPanel.tsx` | 202 | 设置 UI + `invoke` |
 | `src/http/NearbyComputers.tsx` | 143 | 附近电脑 UI + `invoke` 轮询 |
 | `src-tauri/src/hub/` | 2112 | Rust Hub 按职责拆分（详见下节） |
-| `server/hub.mjs` | 1156 | Node Hub：与 Rust 相同的领域混在一个文件 |
+| `server/hub.mjs` + `server/hub/` | 1529 | Node Hub：入口 + 按职责拆分（详见下节） |
 
 已拆分的边界（保留复用）：`src/lib/clipboard.ts`、`src/lib/uploadOffsets.ts`、
 `src/lib/connectionMonitor.ts`、`src/http/connect.ts`、`src/features/relay/relayApi.ts`、
@@ -102,6 +102,26 @@ Bridge Relay（:43000，HTTPS 反向代理）
 测试只使用临时端口：`FILEBRIDGE_DISCOVERY_PORT` 指向空闲 UDP 端口，并由 guard 在
 结束或 panic 时恢复；TCP 测试绑定 `:0`。因此本机运行中的 FileBridge（UDP 42081）不再
 干扰测试。TCP/UDP 端口冲突、失败后恢复、停止与目录清理由 `lan_service` 测试覆盖。
+
+## Node Hub 模块（阶段 H）
+
+`server/hub.mjs` 只保留入口；协议与 Rust Hub 一致，模块按同一职责拆分：
+
+| 文件 | 行数 | 职责 |
+|---|---|---|
+| `hub.mjs` | 61 | 入口：建目录、载入元数据、监听、退出 |
+| `hub/state.mjs` | 111 | env 常量、单一可变 `state`、路径与会话码 |
+| `hub/http.mjs` | 118 | JSON 响应/请求体、CORS、Host 解析、文件名清洗 |
+| `hub/network.mjs` | 59 | 出站地址、网卡过滤、局域网 IP |
+| `hub/security.mjs` | 176 | Host/Origin 门禁、bearer token、配对/session |
+| `hub/connect.mjs` | 178 | 连接请求、主机批准/拒绝、pending 与限流 |
+| `hub/clipboard.mjs` | 130 | 文字同步读/写/清空/开关 |
+| `hub/uploads.mjs` | 283 | 流式上传、分块续传、状态/取消、SHA-256 |
+| `hub/files.mjs` | 179 | 列表、下载/Range、删除、静态页 |
+| `hub/events.mjs` | 50 | SSE 与 5s heartbeat |
+| `hub/router.mjs` | 184 | 仅路由与鉴权调用点 |
+
+`npm run test:contract` 用同一套断言分别验证 Node 与 Rust Hub；详见 `docs/HTTP-HUB.md`。
 
 
 ## 目标结构（重构进行中，尚未实现）

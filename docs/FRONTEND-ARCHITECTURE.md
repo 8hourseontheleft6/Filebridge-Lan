@@ -182,6 +182,25 @@ tab、配置持久化、发送/接收状态、取消、卸载时 abort、对象 
 篡改分片、大小与 SHA-256 不匹配、元数据查询。Relay 仍为实验性；本轮只做本地/离线验证，
 未连接公网 Relay，也未推进 WAN 验收。
 
+已迁移（阶段 H）：
+
+| 项 | 迁移前 | 迁移后 |
+|---|---|---|
+| `server/hub.mjs` | 1281 | **61（入口）** |
+| Node Hub 业务职责 | 单文件（状态、安全、连接、剪贴板、上传、文件、SSE、路由混在一起） | `server/hub/{state,http,network,security,connect,clipboard,uploads,files,events,router}.mjs` |
+
+Node Hub 的模块划分与 Rust 对应：`state`（env 常量与单一可变 `state` 对象）、`http`（响应/读取/
+Host 工具）、`network`（网卡与局域网地址）、`security`（Host/Origin、token、pair/session）、
+`connect`（连接请求与批准）、`clipboard`、`uploads`（流式与分块续传）、`files`（列表/下载/
+Range/删除/静态页）、`events`（SSE/heartbeat）、`router`（仅路由）。入口只负责建目录、载入
+元数据、监听与退出。
+
+新增 `scripts/hub-contract.mjs`：同一套断言分别启动 Node 与 Rust Hub（随机端口、临时数据目录），
+覆盖 info 版本、401、Host/Origin、主机批准/拒绝/过期/重复决定、pending 上限、上传/409 offset/
+续传/完成、SHA-256、下载/Range、删除、剪贴板大小/去重/source/开关、SSE upload 与 heartbeat。
+首轮发现并单独修复：Rust connect 创建返回 201（原 200）、Rust 409 补 `offset` 字段；
+`FILEBRIDGE_CONNECT_TTL_MS` 在两端都可用于测试过期（默认仍 60s）。
+
 删除的旧文件：`src/http/connect.ts`（并入 `src/api/connectionApi.ts`）、`src/lib/hub.ts`
 （运行环境判断与 `API_BASE` → `platform/runtime.ts`；`fetchHubInfo` → `api/infoApi.ts`；
 手机地址函数 → `features/network/lanAddress.ts`）。
@@ -208,7 +227,7 @@ tab、配置持久化、发送/接收状态、取消、卸载时 abort、对象 
 | E | HttpTransfer 拆分：E1 session、E2 files、E3 upload、E4 download、E5 SSE、E6 UI | E1–E6 已完成，allowlist 归零 |
 | F | Relay 模块 | 已完成（service/controller/两面板，9 个服务测试） |
 | G | Rust Hub 服务化 | 已完成（`hub/` 按职责拆分；TCP/UDP 端口冲突测试改用临时端口） |
-| H | Node Hub 服务化 + 双端契约 fixture | 进行中（双端契约测试已加入；Node 按职责拆分待续） |
+| H | Node Hub 服务化 + 双端契约 fixture | 已完成（`server/hub/` 按职责拆分 + Node/Rust 契约测试） |
 | I | 收尾、性能、可访问性、文档 | 待开始 |
 
 每个阶段结束时必须：测试通过 → `npm run check:architecture` 通过 → 审阅 diff → 单独提交。
