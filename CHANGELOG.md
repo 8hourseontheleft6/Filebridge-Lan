@@ -10,6 +10,7 @@
 - 新增 `npm run test:contract`：同一套断言验证 Node/Rust Hub（info/401/Host/Origin/主机批准/过期/重复决定/pending/上传 409 offset/续传/SHA-256/Range/剪贴板/SSE）
 - 修复双端差异：Rust connect 创建 200 → 201；Rust 409 补 `offset` 字段
 - Rust 端口冲突测试改用临时端口，运行中的 FileBridge UDP 42081 不再干扰
+- 人工验收（2026-11-27，宿主机+Windows 虚拟机，同版本）：Private 发现/显式批准/连接、Public 门禁、切回 Private 后新请求与连接通过；真实双物理机、本包 Safari/实际文件传输/安装器仍待验收（见 `docs/ACCEPTANCE-1.6.2-preview.1.md`）
 - 无协议、加密、大小限制、TTL、Public/Private 门禁变更；安装包未签名，真机验收见发布说明
 
 ## 1.6.1 - 2026-11-15

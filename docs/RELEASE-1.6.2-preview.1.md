@@ -1,9 +1,24 @@
 # Filebridge-Lan 1.6.2-preview.1
 
 发布日期：2026-11-21
+验收更新：2026-11-27
 
 这是**架构维护 Preview**，不新增产品功能、不做视觉改版。目标是完成前端 Relay 分层、Rust/Node Hub
 按职责拆分，并把 Node/Rust 协议一致性纳入可重复的契约测试。
+
+## 候选资产
+
+| 项 | 值 |
+|---|---|
+| 版本 | `1.6.2-preview.1` |
+| 构建 commit | `4b35eee6a2039b3fd4fbbe2c386204ea8f5f2542` |
+| 本地安装包 | `src-tauri/target/release/bundle/nsis/Filebridge-Lan_1.6.2-preview.1_x64-setup.exe` |
+| 大小 | 5,770,115 字节（5.5 MB） |
+| SHA-256 | `9CCE728A8BB9909A6F2D489263385204AE36E2510F23D052B5EE1C05AD37C903` |
+| 签名 / 发布状态 | 未签名；未打 tag、未推送、未创建 Release |
+
+候选版本未被占用：本地与远端均无 `v1.6.2*` tag，未覆盖任何旧资产。
+
 
 ## 本版本改动
 
@@ -74,15 +89,46 @@ Node/Rust 保持同一协议，不强行共享代码结构。
 | `cargo test` / `cargo check` | 44 passed / 2 ignored；check 通过（仅既有 deprecation 警告） |
 | `git diff --check` | 通过 |
 
-## 仍需人工验收
+## 人工验收（Codex 回传，2026-11-27）
 
-- 两台真实 Windows 电脑：发现、主机批准、文件传输；
-- 当前构建在真实 iPhone Safari：扫码、分块上传、取消/续传；
-- Public/未知网络门禁与切回 Private 的自动恢复；
-- 本轮 NSIS 安装包的 UAC/防火墙规则（仅 Domain/Private）；
+环境是**宿主机 + Windows 虚拟机，两端同版本 1.6.2-preview.1**；不是两台真实物理机。
+
+| 场景 | 结果 |
+|---|---|
+| Private 下附近发现、主机显式批准、连接 | 通过（同版本 UI） |
+| 虚拟机切到 Public 后 Hub 不可达 | 通过；宿主机无需刷新即显示「主机服务不可用」、离线缓存标记、上传禁用 |
+| 切回 Private | 出现新的连接请求；手动复测连接可用；远端文件页显示「已连接」、上传入口可用 |
+
+边界说明：
+
+- **不是免批准自动恢复**：切回 Private 后仍出现新的连接请求，主机显式批准机制未改变。
+- **不是独立计时的 5 秒验收**：没有测量切 Public/切回 Private 的耗时，不能把 5 秒阈值写成本包实测。
+- **旧页一度仍显示离线**只记录为当时的页面状态，不据此判定整体重连失败。
+- **不是真实双物理机、不是本包 Safari、不是本包实际文件传输**；历史 Safari 成功只作为历史证据。
+- API 层的自动化验证（Hub/契约测试）不等于两台主机之间的真实传输。
+
+完整矩阵、待确认项与 CI Draft 清单见
+[ACCEPTANCE-1.6.2-preview.1.md](ACCEPTANCE-1.6.2-preview.1.md)。
+
+## 仍待人工验收
+
+- 两台真实 Windows 电脑：发现、显式批准、实际文件传输；
+- 本候选包的完整上传/下载/取消/续传；
+- 当前构建在真实 iPhone Safari 的扫码与 Safari fetch+Blob 上传；
+- Public 切换的实测计时（切到不可用、切回恢复）；
+- 本包 NSIS 安装器的 UAC/防火墙（仅 Domain/Private）；
 - Relay 真实 WAN（仍为实验性，未验证）。
 
-自动化通过不等于以上真机/安装包验收通过；此前 Safari 结论属于历史构建证据。
+## CI Draft 准备清单（未执行，等用户确认）
+
+1. 确认 7 个本地提交与 HEAD `4b35eee`；工作区干净。
+2. 用户确认后 push 到 `origin/main`；确认新 HEAD 的 CI 全绿，特别是 `npm run test:contract`。
+3. 用户确认后创建 Draft Release / tag `v1.6.2-preview.1`；不覆盖旧 tag、Release 或资产。
+4. Release workflow 构建 NSIS，记录 CI 资产的 commit、大小、SHA-256，并与本地包
+   `9CCE728A8BB9909A6F2D489263385204AE36E2510F23D052B5EE1C05AD37C903` 对比；不同则记录原因，不静默替换。
+5. 下载 CI 资产，在干净环境核对版本、未签名状态，并人工完成安装/UAC/防火墙检查。
+6. 复核 release note、CHANGELOG、版本号与 tag commit 一致；保持 Draft，等最终确认。
+
 
 ## 安全边界
 
@@ -95,4 +141,4 @@ Node/Rust 保持同一协议，不强行共享代码结构。
 
 - 本地构建：`npm run build && npm run tauri build`
 - 产物：`src-tauri/target/release/bundle/nsis/Filebridge-Lan_1.6.2-preview.1_x64-setup.exe`
-- 本 Preview 不自动安装、不推送、不打 tag、不创建 Release；SHA-256 见最终报告。
+- 本 Preview 不自动安装、不推送、不打 tag、不创建 Release；本地包 SHA-256 见上表。

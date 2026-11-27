@@ -310,12 +310,23 @@ service/API/platform 之下。Node Hub 与 Rust Hub 由 `npm run test:contract` 
 | `cargo test` / `cargo check` | 44 passed / 2 ignored；check 通过（仅既有 deprecation 警告） |
 | `git diff --check` | 通过 |
 
+已人工验证（2026-11-27，Codex 回传；**宿主机 + Windows 虚拟机，同版本 1.6.2-preview.1**，不是两台真实物理机）：
+
+- Private 下附近发现、主机显式批准、连接可用；
+- 虚拟机切到 Public 后 Hub 不可达；宿主机无需刷新即显示「主机服务不可用」、离线缓存标记、上传禁用；
+- 切回 Private 后出现新的连接请求；手动复测连接可用，远端文件页显示「已连接」、上传入口可用；
+- 「旧页一度仍显示离线」只记录为当时的页面状态，不据此判定整体重连失败。
+
+不据此声称：免批准自动恢复、独立 5 秒计时通过、真实双物理机验收、本包 Safari 验收或本包实际文件传输。
+
 仍需人工验收（自动化不能替代）：
-- 两台真实 Windows 电脑的发现、主机批准、文件传输；
-- 当前 HEAD 构建在真实 iPhone Safari 的扫码、分块上传、取消/续传；
-- Public/未知网络门禁与切回 Private 的自动恢复；
-- 本轮 NSIS 安装包的 UAC/防火墙规则（只允许 Domain/Private）；不自动运行安装器；
-- Relay 真实 WAN（仍为实验性，未验证）。
+- 两台真实 Windows 电脑的发现、主机批准、实际文件传输；
+- 本候选包的完整上传/下载/取消/续传；
+- 当前构建在真实 iPhone Safari 的扫码、分块上传、取消/续传；
+- Public 切换的实测计时（切到不可用、切回恢复），不预设 5 秒；
+- 本包 NSIS 安装器的 UAC/防火墙规则（只允许 Domain/Private）；不自动运行安装器；
+- 最终 CI 资产与本地包 SHA-256 的复核。
 
 用户此前对 Safari 上传的确认属于历史构建证据，不代表本轮 1.6.2-preview.1 安装包已重新真机验证。
+完整验收矩阵与 CI Draft 清单见 [ACCEPTANCE-1.6.2-preview.1.md](ACCEPTANCE-1.6.2-preview.1.md)。
 
