@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.6.2-preview.3 - Draft Preview (2026-11-28)
+
+安装器防火墙 N+1 查询修复版本；应用功能、协议、加密、大小限制、TTL、Public/Private 门禁不变。
+
+- 修复 `.2` 安装器在规则较多的机器上静默升级后长时间不退出、留下两个 PowerShell `-Mode check` 子进程的问题
+- `Test-ProgramAllowRules` 改为一次 `Get-NetFirewallApplicationFilter -Program $resolvedExe`，只解析关联规则，不再枚举全部规则并逐条查 Program
+- 严格条件不变：该程序仅两条启用、入站、Allow、Domain/Private、精确路径/协议/端口；check/apply 共用
+- `test:firewall` 增至 11 个场景：断言不调用全量 `Get-NetFirewallRule`、`-Program` 恰好一次、500 条无关规则 6 秒内退出
+- 未运行安装器；安装退出/UAC/升级仍需人工复核
+- `v1.6.2-preview.1` / `.2` 的 tag、Draft 与资产保持不变
+
 ## 1.6.2-preview.2 - Draft Preview (2026-11-27)
 
 安装器防火墙修复版本；应用功能、协议、加密、大小限制、TTL、Public/Private 门禁不变。

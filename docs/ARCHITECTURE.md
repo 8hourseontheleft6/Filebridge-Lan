@@ -1,6 +1,6 @@
 # Filebridge-Lan 架构
 
-> 1.6.2-preview.2 现状：局域网 HTTP Hub + 配对码/bearer token + 分块续传 + 文字同步；跨网络加密中继为实验性。WebRTC 房间已移除。
+> 1.6.2-preview.3 现状：局域网 HTTP Hub + 配对码/bearer token + 分块续传 + 文字同步；跨网络加密中继为实验性。WebRTC 房间已移除。
 
 ## 局域网
 
@@ -66,7 +66,7 @@ Bridge Relay（:43000，HTTPS 反向代理）
 | Node Hub（开发/自托管） | `server/hub.mjs` + `server/hub/` |
 | 加密中继服务 | `server/bridge.mjs` |
 
-## 当前代码结构（1.6.2-preview.2）
+## 当前代码结构（1.6.2-preview.3）
 
 前端已完成 E–F 分层，Hub 已完成 G–H 拆分：
 

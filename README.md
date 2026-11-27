@@ -53,10 +53,10 @@ npm install
 npm run tauri build
 ```
 
-产物：`src-tauri/target/release/bundle/nsis/Filebridge-Lan_1.6.2-preview.2_x64-setup.exe`
+产物：`src-tauri/target/release/bundle/nsis/Filebridge-Lan_1.6.2-preview.3_x64-setup.exe`
 
-> 当前源码是 **1.6.2-preview.2 Draft 候选**（未公开发布）；稳定版下载仍为 1.6.1。预览说明见
-> [docs/RELEASE-1.6.2-preview.2.md](docs/RELEASE-1.6.2-preview.2.md)。
+> 当前源码是 **1.6.2-preview.3 Draft 候选**（未公开发布）；稳定版下载仍为 1.6.1。预览说明见
+> [docs/RELEASE-1.6.2-preview.3.md](docs/RELEASE-1.6.2-preview.3.md)。
 
 - 默认按当前用户安装到 `%LOCALAPPDATA%\Filebridge-Lan`
 - Windows 防火墙规则已内置进安装包，不再额外启动可见的 PowerShell 窗口：
@@ -67,7 +67,7 @@ npm run tauri build
 - 首次运行如防火墙弹窗，请允许专用网络（TCP 42080 + UDP 42081）
 - SHA-256 见 GitHub Release 的资产 digest
 
-版本说明：稳定版 [docs/RELEASE-1.6.1.md](docs/RELEASE-1.6.1.md) · 当前 Draft [docs/RELEASE-1.6.2-preview.2.md](docs/RELEASE-1.6.2-preview.2.md)
+版本说明：稳定版 [docs/RELEASE-1.6.1.md](docs/RELEASE-1.6.1.md) · 当前 Draft [docs/RELEASE-1.6.2-preview.3.md](docs/RELEASE-1.6.2-preview.3.md)
 
 > 从旧版本升级：首次启动会尝试把 `Downloads\FileBridge` 数据目录迁移到 `Downloads\Filebridge-Lan`。
 

@@ -1,6 +1,6 @@
 # 前端架构与迁移边界
 
-> 状态：**迁移完成（1.6.2-preview.2）**。本文件描述目标分层、当前真实状态、临时例外清单和迁移规则。
+> 状态：**迁移完成（1.6.2-preview.3）**。本文件描述目标分层、当前真实状态、临时例外清单和迁移规则。
 > 1.6.1 稳定基线（HEAD `924842b`）是本次重构的起点；F–I 完成后 allowlist 仍为 0。
 
 ## 1. 分层与依赖方向
@@ -294,7 +294,7 @@ service/API/platform 之下。Node Hub 与 Rust Hub 由 `npm run test:contract` 
 
 ## 9. 验证状态
 
-自动化（本轮最终回归，1.6.2-preview.2 代码）：
+自动化（本轮最终回归，1.6.2-preview.3 代码）：
 
 | 命令 | 结果 |
 |---|---|
@@ -317,7 +317,7 @@ service/API/platform 之下。Node Hub 与 Rust Hub 由 `npm run test:contract` 
 - 切回 Private 后出现新的连接请求；手动复测连接可用，远端文件页显示「已连接」、上传入口可用；
 - 「旧页一度仍显示离线」只记录为当时的页面状态，不据此判定整体重连失败。
 
-1.6.2-preview.2 只增加安装器防火墙严格校验，没有重新做宿主机+VM 连接或真机验证；该修复的安装器/UAC 行为需按验收文档单独复核。
+1.6.2-preview.2 增加安装器防火墙严格校验，1.6.2-preview.3 修复该检查的 N+1 全量查询；两者都没有重新做宿主机+VM 连接或真机验证，安装器退出/UAC 行为需按验收文档单独复核。
 
 不据此声称：免批准自动恢复、独立 5 秒计时通过、真实双物理机验收、本包 Safari 验收或本包实际文件传输。
 
@@ -331,5 +331,6 @@ service/API/platform 之下。Node Hub 与 Rust Hub 由 `npm run test:contract` 
 
 用户此前对 Safari 上传的确认属于历史构建证据，不代表本轮 1.6.2-preview.2 安装包已重新真机验证。
 完整验收矩阵见 [ACCEPTANCE-1.6.2-preview.1.md](ACCEPTANCE-1.6.2-preview.1.md)；
-preview.2 安装器/UAC 验收见 [ACCEPTANCE-1.6.2-preview.2.md](ACCEPTANCE-1.6.2-preview.2.md)。
+preview.2 安装器严格校验见 [ACCEPTANCE-1.6.2-preview.2.md](ACCEPTANCE-1.6.2-preview.2.md)；
+preview.3 安装退出/N+1 修复见 [ACCEPTANCE-1.6.2-preview.3.md](ACCEPTANCE-1.6.2-preview.3.md)。
 
