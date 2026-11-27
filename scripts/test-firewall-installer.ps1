@@ -50,6 +50,8 @@ Assert-True ($script -match '(?i)-Protocol\s+TCP') 'firewall script missing TCP 
 Assert-True ($script -match '(?i)-Protocol\s+UDP') 'firewall script missing UDP protocol'
 Assert-True ($script -match 'Test-FirewallRule') 'firewall script has no per-rule validation'
 Assert-True ($script -match 'Test-ProgramAllowRules') 'firewall script does not reject extra program-wide Allow rules'
+Assert-True ($script -match 'Get-NetFirewallApplicationFilter\s+-Program\s+\$resolvedExe') 'firewall script does not narrow the program filter before reading rules'
+Assert-True (([regex]::Matches($script, 'Test-ProgramAllowRules')).Count -ge 3) 'firewall script does not reuse the program check after apply'
 Assert-True ($script -match 'Enabled') 'firewall script does not require enabled rules'
 Assert-True ($script -match '(?i)Set-Marker') 'firewall script has no completion marker'
 Assert-True ($script -notmatch '(?i)Disable-WindowsOptionalFeature|Set-MpPreference|Add-MpPreference') 'firewall script touches Defender'
@@ -99,20 +101,38 @@ function Invoke-MockCase {
     param(
         [string]$Label,
         [hashtable]$Case,
-        [int]$ExpectedExit
+        [int]$ExpectedExit,
+        [switch]$NoFullScan,
+        [int]$MaxSeconds = 0
     )
 
     $Case | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $scenarioPath -Encoding UTF8
+    $statsPath = Join-Path $tempDir 'stats.txt'
+    Set-Content -LiteralPath $statsPath -Value '' -Encoding ASCII
     $env:FB_SCENARIO = $scenarioPath
     $env:FB_SCRIPT = $installScript
     $env:FB_EXE = $fakeExe
     $env:FB_MOCK = $mockRulesPath
+    $env:FB_STATS = $statsPath
     $command = '. $env:FB_MOCK; . $env:FB_SCRIPT -Mode check -ExePath $env:FB_EXE'
+    $started = Get-Date
     $output = & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command $command 2>&1
+    $elapsed = ((Get-Date) - $started).TotalSeconds
     $exitCode = $LASTEXITCODE
     $text = ($output | Out-String).Trim()
     Assert-True ($exitCode -eq $ExpectedExit) "$Label expected exit $ExpectedExit, got $exitCode`: $text"
     Assert-True ($text -notmatch '(?i)ParserError|CommandNotFound|防火墙配置失败') "$Label produced an internal error: $text"
+    if ($MaxSeconds -gt 0) {
+        Assert-True ($elapsed -lt $MaxSeconds) "$Label took $([math]::Round($elapsed, 2))s, expected under ${MaxSeconds}s"
+    }
+    if ($NoFullScan) {
+        $stats = @(Get-Content -LiteralPath $statsPath -ErrorAction SilentlyContinue)
+        $allRuleCalls = @($stats | Where-Object { $_ -eq 'all-rule' }).Count
+        $programFilterCalls = @($stats | Where-Object { $_ -eq 'program-filter' }).Count
+        Assert-True ($allRuleCalls -eq 0) "$Label enumerated all firewall rules ($allRuleCalls calls)"
+        Assert-True ($programFilterCalls -eq 1) "$Label did not narrow by program exactly once ($programFilterCalls calls)"
+        Assert-True ($elapsed -lt 6) "$Label check did not exit promptly ($([math]::Round($elapsed, 2))s)"
+    }
     if ($exitCode -eq $ExpectedExit) {
         Write-Host "PASS $Label"
     }
@@ -131,7 +151,7 @@ $http = New-Rule 'http' 'Filebridge-Lan' 'Domain, Private'
 $discovery = New-Rule 'discovery' 'Filebridge-Lan Discovery' 'Domain, Private'
 
 try {
-    Invoke-MockCase -Label 'correct rules' -ExpectedExit 0 -Case (New-Case -Rules @($http, $discovery) -Ports $ports -Apps $apps)
+    Invoke-MockCase -Label 'correct rules' -ExpectedExit 0 -NoFullScan -Case (New-Case -Rules @($http, $discovery) -Ports $ports -Apps $apps)
 
     $httpAny = New-Rule 'http' 'Filebridge-Lan' 'Any'
     Invoke-MockCase -Label 'Any profile' -ExpectedExit 1 -Case (New-Case -Rules @($httpAny, $discovery) -Ports $ports -Apps $apps)
@@ -186,13 +206,32 @@ try {
     }
     Invoke-MockCase -Label 'wrong program path' -ExpectedExit 1 -Case (New-Case -Rules @($http, $discovery) -Ports $ports -Apps $wrongApps)
 
+    # N+1 regression: many unrelated rules must not make the check walk every
+    # rule and query its Program. The mock delays each per-rule Program lookup.
+    $noiseRules = @()
+    $largePorts = @{}
+    $largeApps = @{}
+    foreach ($key in $ports.Keys) { $largePorts[$key] = $ports[$key] }
+    foreach ($key in $apps.Keys) { $largeApps[$key] = $apps[$key] }
+    for ($i = 0; $i -lt 500; $i += 1) {
+        $noiseName = "noise-$i"
+        $noiseRules += New-Rule $noiseName "Noise $i" 'Any'
+        $largePorts[$noiseName] = @{ Protocol = 'TCP'; LocalPort = '42080' }
+        $largeApps[$noiseName] = @{ Program = (Join-Path $tempDir "Other/noise-$i.exe") }
+    }
+    $env:FB_SLOW_APP = '1'
+    Invoke-MockCase -Label '500 unrelated rules finish promptly' -ExpectedExit 0 -NoFullScan -MaxSeconds 6 -Case (New-Case -Rules (@($http, $discovery) + $noiseRules) -Ports $largePorts -Apps $largeApps)
+    Remove-Item Env:\FB_SLOW_APP -ErrorAction SilentlyContinue
+
     $httpCompact = New-Rule 'http' 'Filebridge-Lan' 'Domain,Private'
-    Invoke-MockCase -Label 'compact Domain,Private' -ExpectedExit 0 -Case (New-Case -Rules @($httpCompact, $discovery) -Ports $ports -Apps $apps)
+    Invoke-MockCase -Label 'compact Domain,Private' -ExpectedExit 0 -NoFullScan -Case (New-Case -Rules @($httpCompact, $discovery) -Ports $ports -Apps $apps)
 } finally {
     Remove-Item Env:\FB_SCENARIO -ErrorAction SilentlyContinue
     Remove-Item Env:\FB_SCRIPT -ErrorAction SilentlyContinue
     Remove-Item Env:\FB_EXE -ErrorAction SilentlyContinue
     Remove-Item Env:\FB_MOCK -ErrorAction SilentlyContinue
+    Remove-Item Env:\FB_STATS -ErrorAction SilentlyContinue
+    Remove-Item Env:\FB_SLOW_APP -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $tempDir -Recurse -Force -ErrorAction SilentlyContinue
 }
 

@@ -88,22 +88,28 @@ function Test-FirewallRule {
 # at this exact program.
 function Test-ProgramAllowRules {
     $resolvedExe = [IO.Path]::GetFullPath($ExePath)
+
+    # Narrow the search to filters already bound to this exact program instead
+    # of enumerating every rule and querying its application filter (N+1).
+    $filters = @(Get-NetFirewallApplicationFilter -Program $resolvedExe -ErrorAction SilentlyContinue)
+    if ($filters.Count -eq 0) { return $false }
+
     $matching = @()
-    foreach ($rule in @(Get-NetFirewallRule -ErrorAction SilentlyContinue)) {
-        if (-not $rule) { continue }
-        if ([string]$rule.Direction -ne 'Inbound') { continue }
-        if ([string]$rule.Action -ne 'Allow') { continue }
-        if ([string]$rule.Enabled -ne 'True') { continue }
+    $seen = @{}
+    foreach ($filter in $filters) {
+        if (-not $filter) { continue }
+        foreach ($rule in @($filter | Get-NetFirewallRule -ErrorAction SilentlyContinue)) {
+            if (-not $rule) { continue }
 
-        $appFilter = $rule | Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue
-        if (-not $appFilter -or -not $appFilter.Program) { continue }
+            $key = [string]$rule.Name
+            if (-not $key) { $key = [string]$rule.InstanceID }
+            if (-not $key) { continue }
+            if ($seen.ContainsKey($key)) { continue }
+            $seen[$key] = $true
 
-        try {
-            $program = [IO.Path]::GetFullPath([string]$appFilter.Program)
-        } catch {
-            continue
-        }
-        if ($program.Equals($resolvedExe, [StringComparison]::OrdinalIgnoreCase)) {
+            if ([string]$rule.Direction -ne 'Inbound') { continue }
+            if ([string]$rule.Action -ne 'Allow') { continue }
+            if ([string]$rule.Enabled -ne 'True') { continue }
             $matching += $rule
         }
     }
