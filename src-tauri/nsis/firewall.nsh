@@ -1,37 +1,20 @@
 ﻿; Windows firewall rules are part of the installer itself.
 ;
-;  * the common path is native and silent: netsh + findstr check that both rules
-;    already point at the installed executable, so upgrades and repairs finish
-;    without a single prompt or window;
+;  * the common path is native and silent: the embedded PowerShell checker runs
+;    the same strict structured rule check as the elevated step (unique enabled
+;    inbound Allow rules, exact exe path, TCP 42080 / UDP 42081, Domain+Private),
+;    so compliant upgrades finish without a prompt or window;
 ;  * only when the rules are missing or stale does the installer ask Windows for
 ;    administrator rights once and run the embedded script (packed into the setup
 ;    exe, extracted to $PLUGINSDIR, deleted afterwards) fully hidden - no console
 ;    window, and nothing is left next to the application.
 ;
-; Helper: TRUE when both inbound rules exist for the exe in $R0 with the right
-; port + profile; the answer lands in $R8 so the hook can branch on it.
+; Helper: TRUE when FbFirewallConfigured's strict check passes; the answer lands
+; in $R8 so the hook can branch on it. $R0 = exe, $R1 = embedded check script.
 Function FbFirewallConfigured
   StrCpy $R8 "0"
 
-  StrCpy $R4 'cmd.exe /c netsh advfirewall firewall show rule name="Filebridge-Lan" verbose | findstr /i /c:"$R0" >nul'
-  nsExec::ExecToStack '$R4'
-  Pop $R5
-  Pop $R6
-  StrCmp $R5 "0" 0 fbFwProbeEnd
-
-  StrCpy $R4 'cmd.exe /c netsh advfirewall firewall show rule name="Filebridge-Lan" verbose | findstr /c:"42080" >nul'
-  nsExec::ExecToStack '$R4'
-  Pop $R5
-  Pop $R6
-  StrCmp $R5 "0" 0 fbFwProbeEnd
-
-  StrCpy $R4 'cmd.exe /c netsh advfirewall firewall show rule name="Filebridge-Lan Discovery" verbose | findstr /i /c:"$R0" >nul'
-  nsExec::ExecToStack '$R4'
-  Pop $R5
-  Pop $R6
-  StrCmp $R5 "0" 0 fbFwProbeEnd
-
-  StrCpy $R4 'cmd.exe /c netsh advfirewall firewall show rule name="Filebridge-Lan Discovery" verbose | findstr /c:"42081" >nul'
+  StrCpy $R4 '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "$R1" -Mode check -ExePath "$R0"'
   nsExec::ExecToStack '$R4'
   Pop $R5
   Pop $R6

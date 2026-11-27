@@ -1,7 +1,9 @@
 ﻿#Requires -Version 5.1
 
 # Embedded firewall setup for the NSIS installer.
-#   -Mode check : exits 0 when both rules already point at -ExePath (no elevation needed).
+#   -Mode check : exits 0 only when both required enabled inbound Allow rules exist,
+#                 point at -ExePath, use TCP 42080/UDP 42081, Domain+Private, and no
+#                 other enabled inbound Allow rule points at the same executable.
 #   -Mode apply : elevated, rewrites the rules and writes -DonePath as its completion marker.
 # The installer extracts this file into $PLUGINSDIR and deletes it afterwards, so
 # no script is left next to the application and no console window is shown.
@@ -64,6 +66,7 @@ function Test-FirewallRule {
     $rule = $rules[0]
     if ([string]$rule.Direction -ne 'Inbound') { return $false }
     if ([string]$rule.Action -ne 'Allow') { return $false }
+    if ([string]$rule.Enabled -ne 'True') { return $false }
     if (([string]$rule.Profile -replace '\s', '') -ne 'Domain,Private') { return $false }
 
     $portFilter = $rule | Get-NetFirewallPortFilter -ErrorAction SilentlyContinue
@@ -79,6 +82,37 @@ function Test-FirewallRule {
     )
 }
 
+# The two named rules are not enough: an old Any/Public rule for the same
+# executable (for example the legacy "filebridge-lan.exe" rule) would still
+# expose the Hub. Only the two required enabled inbound Allow rules may point
+# at this exact program.
+function Test-ProgramAllowRules {
+    $resolvedExe = [IO.Path]::GetFullPath($ExePath)
+    $matching = @()
+    foreach ($rule in @(Get-NetFirewallRule -ErrorAction SilentlyContinue)) {
+        if (-not $rule) { continue }
+        if ([string]$rule.Direction -ne 'Inbound') { continue }
+        if ([string]$rule.Action -ne 'Allow') { continue }
+        if ([string]$rule.Enabled -ne 'True') { continue }
+
+        $appFilter = $rule | Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue
+        if (-not $appFilter -or -not $appFilter.Program) { continue }
+
+        try {
+            $program = [IO.Path]::GetFullPath([string]$appFilter.Program)
+        } catch {
+            continue
+        }
+        if ($program.Equals($resolvedExe, [StringComparison]::OrdinalIgnoreCase)) {
+            $matching += $rule
+        }
+    }
+
+    if ($matching.Count -ne 2) { return $false }
+    $names = @($matching | ForEach-Object { [string]$_.DisplayName })
+    return ($names -contains $RuleHttp) -and ($names -contains $RuleDiscovery)
+}
+
 try {
     $resolvedExe = [IO.Path]::GetFullPath($ExePath)
     if ([IO.Path]::GetFileName($resolvedExe) -ne 'filebridge-lan.exe') {
@@ -86,7 +120,8 @@ try {
     }
 
     $ready = (Test-FirewallRule -DisplayName $RuleHttp -Protocol 'TCP' -LocalPort '42080') -and
-        (Test-FirewallRule -DisplayName $RuleDiscovery -Protocol 'UDP' -LocalPort '42081')
+        (Test-FirewallRule -DisplayName $RuleDiscovery -Protocol 'UDP' -LocalPort '42081') -and
+        (Test-ProgramAllowRules)
 
     if ($Mode -eq 'check') {
         if ($ready) { exit 0 } else { exit 1 }
@@ -152,7 +187,8 @@ try {
         -Profile Domain,Private | Out-Null
 
     $ready = (Test-FirewallRule -DisplayName $RuleHttp -Protocol 'TCP' -LocalPort '42080') -and
-        (Test-FirewallRule -DisplayName $RuleDiscovery -Protocol 'UDP' -LocalPort '42081')
+        (Test-FirewallRule -DisplayName $RuleDiscovery -Protocol 'UDP' -LocalPort '42081') -and
+        (Test-ProgramAllowRules)
     if (-not $ready) { throw '写入后校验失败' }
 
     Write-Diag '防火墙配置成功：TCP 42080、UDP 42081，Domain/Private，Allow'

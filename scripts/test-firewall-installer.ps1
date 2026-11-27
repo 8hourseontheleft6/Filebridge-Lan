@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 
 $root = Split-Path -Parent $PSScriptRoot
 $hookPath = Join-Path $root 'src-tauri/nsis/firewall.nsh'
@@ -24,9 +24,13 @@ Assert-True ($hook -notmatch '(?i)-File\s+\$\"\$INSTDIR') 'hook still runs a scr
 Assert-True ($hook -match [regex]::Escape('Delete "$INSTDIR\install-firewall.ps1"')) 'hook does not clean up the legacy installed script'
 Assert-True ($hook -match [regex]::Escape('File "/oname=filebridge-firewall.ps1"')) 'hook does not embed the firewall script into the installer'
 Assert-True ($hook -match [regex]::Escape('SetOutPath "$PLUGINSDIR"')) 'hook does not extract the script into $PLUGINSDIR'
-Assert-True ($hook -match '(?i)findstr') 'hook has no native findstr probe'
-Assert-True ($hook -match '(?i)netsh\s+advfirewall\s+firewall\s+show\s+rule') 'hook does not query the rules with netsh'
-Assert-True ($hook -match '(?i)nsExec::ExecToStack') 'hook does not run the probe hidden with nsExec'
+Assert-True ($hook -match [regex]::Escape('-Mode check')) 'hook does not run the strict check mode before applying'
+Assert-True ($hook -match [regex]::Escape('-ExePath')) 'hook does not pass the exact executable path to the checker'
+Assert-True ($hook -match '(?i)nsExec::ExecToStack') 'hook does not run the strict check hidden with nsExec'
+Assert-True ($hook -match [regex]::Escape('StrCmp $R8 "1" fbFirewallReady fbFirewallFailed')) 'post-apply check failure can still report success'
+Assert-True ($hook -match [regex]::Escape('fbFirewallFailed:')) 'hook has no explicit failure branch'
+Assert-True ($hook -notmatch '(?i)findstr') 'hook still uses text matching with findstr'
+Assert-True ($hook -notmatch '(?i)netsh\s+advfirewall') 'hook still uses unstructured netsh output'
 Assert-True ($hook -match '(?i)-Mode\s+apply') 'hook has no elevated apply step'
 Assert-True ($hook -match '(?i)ExecShell\s+"runas"') 'hook does not elevate the apply step'
 Assert-True ($hook -match '(?i)SW_HIDE') 'hook does not hide the elevated window'
@@ -37,41 +41,159 @@ Assert-True ($hook -notmatch '(?i)-Command\s') 'hook still uses an inline -Comma
 Assert-True ($hook -notmatch '(?i)-Protocol\s+Any') 'hook still uses -Protocol Any'
 Assert-True ($hook -notmatch '(?i)-Profile\s+Any') 'hook still uses -Profile Any'
 
-# The embedded script keeps the hardened rule definition.
+# The embedded script keeps the hardened, structured rule definition.
 Assert-True ($script -match '(?i)\[ValidateSet\(''check'',\s*''apply''\)\]') 'firewall script has no check/apply mode'
 Assert-True ($script -match '(?i)-LocalPort\s+42080') 'firewall script missing TCP 42080'
 Assert-True ($script -match '(?i)-LocalPort\s+42081') 'firewall script missing UDP 42081'
 Assert-True ($script -match '(?i)-Profile\s+Domain,Private') 'firewall script does not force Domain,Private'
 Assert-True ($script -match '(?i)-Protocol\s+TCP') 'firewall script missing TCP protocol'
 Assert-True ($script -match '(?i)-Protocol\s+UDP') 'firewall script missing UDP protocol'
-Assert-True ($script -match 'Test-FirewallRule') 'firewall script has no post-create validation'
+Assert-True ($script -match 'Test-FirewallRule') 'firewall script has no per-rule validation'
+Assert-True ($script -match 'Test-ProgramAllowRules') 'firewall script does not reject extra program-wide Allow rules'
+Assert-True ($script -match 'Enabled') 'firewall script does not require enabled rules'
 Assert-True ($script -match '(?i)Set-Marker') 'firewall script has no completion marker'
 Assert-True ($script -notmatch '(?i)Disable-WindowsOptionalFeature|Set-MpPreference|Add-MpPreference') 'firewall script touches Defender'
 
-# Behavioural check: -Mode check must resolve cleanly against a bogus exe path.
-$tempDir = Join-Path $env:TEMP ('filebridge firewall $test ' + [guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
-try {
-    $fakeExe = Join-Path $tempDir 'Program Files $test/filebridge-lan.exe'
-    $output = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installScript -Mode check -ExePath $fakeExe 2>&1
-    $exitCode = $LASTEXITCODE
-    $text = ($output | Out-String).Trim()
-    Assert-True ($exitCode -eq 1) "check mode against a bogus path should exit 1, got $exitCode`: $text"
-    Assert-True ($text -notmatch '(?i)ParserError|Unexpected token') "check mode reported a parser error: $text"
+# ---------------------------------------------------------------------------
+# Structured-rule regression with mocked firewall cmdlets. No real rule is
+# read or written: the child PowerShell process shadows Get-NetFirewallRule,
+# Get-NetFirewallPortFilter and Get-NetFirewallApplicationFilter.
+# ---------------------------------------------------------------------------
 
-    $markerPath = Join-Path $tempDir 'marker.txt'
-    $output = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installScript -Mode apply -ExePath $fakeExe -DonePath $markerPath 2>&1
-    $text = ($output | Out-String).Trim()
-    Assert-True ($text -notmatch '(?i)ParserError|Unexpected token') "apply mode reported a parser error: $text"
-} finally {
-    Remove-Item -LiteralPath $tempDir -Recurse -Force -ErrorAction SilentlyContinue
+$tempDir = Join-Path $env:TEMP ('filebridge-firewall-test-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
+$scenarioPath = Join-Path $tempDir 'scenario.json'
+$fakeExe = Join-Path $tempDir 'Program Files/Filebridge-Lan/filebridge-lan.exe'
+
+$mockRulesPath = Join-Path $root 'scripts/firewall-mock-rules.ps1'
+
+function New-Rule {
+    param(
+        [string]$Name,
+        [string]$DisplayName,
+        [string]$Profile,
+        [bool]$Enabled = $true,
+        [string]$Direction = 'Inbound',
+        [string]$Action = 'Allow'
+    )
+    [pscustomobject]@{
+        Name = $Name
+        DisplayName = $DisplayName
+        Direction = $Direction
+        Action = $Action
+        Profile = $Profile
+        Enabled = $Enabled
+    }
 }
 
-# Informational: does this machine already have the rules for the installed app?
-$installedExe = Join-Path $env:LOCALAPPDATA 'Filebridge-Lan/filebridge-lan.exe'
-if (Test-Path -LiteralPath $installedExe) {
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installScript -Mode check -ExePath $installedExe | Out-Null
-    Write-Host ("firewall rules for the installed app: " + ($(if ($LASTEXITCODE -eq 0) { 'present' } else { 'missing' })))
+function New-Case {
+    param(
+        [object[]]$Rules,
+        [hashtable]$Ports,
+        [hashtable]$Apps
+    )
+    @{ rules = @($Rules); ports = $Ports; apps = $Apps }
+}
+
+function Invoke-MockCase {
+    param(
+        [string]$Label,
+        [hashtable]$Case,
+        [int]$ExpectedExit
+    )
+
+    $Case | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $scenarioPath -Encoding UTF8
+    $env:FB_SCENARIO = $scenarioPath
+    $env:FB_SCRIPT = $installScript
+    $env:FB_EXE = $fakeExe
+    $env:FB_MOCK = $mockRulesPath
+    $command = '. $env:FB_MOCK; . $env:FB_SCRIPT -Mode check -ExePath $env:FB_EXE'
+    $output = & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command $command 2>&1
+    $exitCode = $LASTEXITCODE
+    $text = ($output | Out-String).Trim()
+    Assert-True ($exitCode -eq $ExpectedExit) "$Label expected exit $ExpectedExit, got $exitCode`: $text"
+    Assert-True ($text -notmatch '(?i)ParserError|CommandNotFound|防火墙配置失败') "$Label produced an internal error: $text"
+    if ($exitCode -eq $ExpectedExit) {
+        Write-Host "PASS $Label"
+    }
+}
+
+$ports = @{
+    http = @{ Protocol = 'TCP'; LocalPort = '42080' }
+    discovery = @{ Protocol = 'UDP'; LocalPort = '42081' }
+}
+$apps = @{
+    http = @{ Program = $fakeExe }
+    discovery = @{ Program = $fakeExe }
+}
+
+$http = New-Rule 'http' 'Filebridge-Lan' 'Domain, Private'
+$discovery = New-Rule 'discovery' 'Filebridge-Lan Discovery' 'Domain, Private'
+
+try {
+    Invoke-MockCase -Label 'correct rules' -ExpectedExit 0 -Case (New-Case -Rules @($http, $discovery) -Ports $ports -Apps $apps)
+
+    $httpAny = New-Rule 'http' 'Filebridge-Lan' 'Any'
+    Invoke-MockCase -Label 'Any profile' -ExpectedExit 1 -Case (New-Case -Rules @($httpAny, $discovery) -Ports $ports -Apps $apps)
+
+    $discoveryPublic = New-Rule 'discovery' 'Filebridge-Lan Discovery' 'Public'
+    Invoke-MockCase -Label 'Public profile' -ExpectedExit 1 -Case (New-Case -Rules @($http, $discoveryPublic) -Ports $ports -Apps $apps)
+
+    $httpDisabled = New-Rule 'http' 'Filebridge-Lan' 'Domain, Private' -Enabled $false
+    Invoke-MockCase -Label 'disabled rule' -ExpectedExit 1 -Case (New-Case -Rules @($httpDisabled, $discovery) -Ports $ports -Apps $apps)
+
+    $wrongProtocolPorts = @{
+        http = @{ Protocol = 'UDP'; LocalPort = '42080' }
+        discovery = @{ Protocol = 'UDP'; LocalPort = '42081' }
+    }
+    Invoke-MockCase -Label 'wrong protocol' -ExpectedExit 1 -Case (New-Case -Rules @($http, $discovery) -Ports $wrongProtocolPorts -Apps $apps)
+
+    $wrongPortPorts = @{
+        http = @{ Protocol = 'TCP'; LocalPort = '42080' }
+        discovery = @{ Protocol = 'UDP'; LocalPort = '42080' }
+    }
+    Invoke-MockCase -Label 'wrong port' -ExpectedExit 1 -Case (New-Case -Rules @($http, $discovery) -Ports $wrongPortPorts -Apps $apps)
+
+    $httpDuplicate = New-Rule 'http-dup' 'Filebridge-Lan' 'Domain, Private'
+    $duplicatePorts = @{
+        http = @{ Protocol = 'TCP'; LocalPort = '42080' }
+        'http-dup' = @{ Protocol = 'TCP'; LocalPort = '42080' }
+        discovery = @{ Protocol = 'UDP'; LocalPort = '42081' }
+    }
+    $duplicateApps = @{
+        http = @{ Program = $fakeExe }
+        'http-dup' = @{ Program = $fakeExe }
+        discovery = @{ Program = $fakeExe }
+    }
+    Invoke-MockCase -Label 'duplicate rules' -ExpectedExit 1 -Case (New-Case -Rules @($http, $httpDuplicate, $discovery) -Ports $duplicatePorts -Apps $duplicateApps)
+
+    $legacy = New-Rule 'legacy' 'filebridge-lan.exe' 'Any'
+    $legacyPorts = @{
+        http = @{ Protocol = 'TCP'; LocalPort = '42080' }
+        discovery = @{ Protocol = 'UDP'; LocalPort = '42081' }
+        legacy = @{ Protocol = 'TCP'; LocalPort = '42080' }
+    }
+    $legacyApps = @{
+        http = @{ Program = $fakeExe }
+        discovery = @{ Program = $fakeExe }
+        legacy = @{ Program = $fakeExe }
+    }
+    Invoke-MockCase -Label 'legacy extra Any rule' -ExpectedExit 1 -Case (New-Case -Rules @($http, $discovery, $legacy) -Ports $legacyPorts -Apps $legacyApps)
+
+    $wrongApps = @{
+        http = @{ Program = (Join-Path $tempDir 'Other/filebridge-lan.exe') }
+        discovery = @{ Program = $fakeExe }
+    }
+    Invoke-MockCase -Label 'wrong program path' -ExpectedExit 1 -Case (New-Case -Rules @($http, $discovery) -Ports $ports -Apps $wrongApps)
+
+    $httpCompact = New-Rule 'http' 'Filebridge-Lan' 'Domain,Private'
+    Invoke-MockCase -Label 'compact Domain,Private' -ExpectedExit 0 -Case (New-Case -Rules @($httpCompact, $discovery) -Ports $ports -Apps $apps)
+} finally {
+    Remove-Item Env:\FB_SCENARIO -ErrorAction SilentlyContinue
+    Remove-Item Env:\FB_SCRIPT -ErrorAction SilentlyContinue
+    Remove-Item Env:\FB_EXE -ErrorAction SilentlyContinue
+    Remove-Item Env:\FB_MOCK -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $tempDir -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 if ($failures.Count -gt 0) {
