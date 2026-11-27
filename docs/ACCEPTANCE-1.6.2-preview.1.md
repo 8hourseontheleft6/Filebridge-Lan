@@ -2,7 +2,8 @@
 
 记录日期：2026-11-27
 候选版本：**1.6.2-preview.1**
-构建 commit：`4b35eee6a2039b3fd4fbbe2c386204ea8f5f2542`
+本地安装包构建 commit：`4b35eee6a2039b3fd4fbbe2c386204ea8f5f2542`
+最终待推送提交：本文件所在提交（以 `git rev-parse HEAD` 为准），与本地包构建提交分开记录
 本地安装包：`src-tauri/target/release/bundle/nsis/Filebridge-Lan_1.6.2-preview.1_x64-setup.exe`
 大小 / SHA-256：**5,770,115 字节** / **`9CCE728A8BB9909A6F2D489263385204AE36E2510F23D052B5EE1C05AD37C903`**
 
@@ -56,17 +57,16 @@ Codex 回传（2026-11-27）的验证环境是：
 6. **Relay 真实 WAN**：仍为实验性，未验证；本轮不推进。
 7. **最终 CI 资产复核**：见下节。
 
-## 5. CI Draft 准备清单（未执行，等用户确认）
+## 5. CI Draft 执行顺序（用户已确认推进）
 
-- [ ] 确认本地 7 个提交与最终 HEAD；当前为 `4b35eee`，工作区干净。
-- [ ] 用户确认后再 push 到 `origin/main`；本轮不自动推送。
-- [ ] 在新 HEAD 上确认 CI 全绿，特别是新增的 `npm run test:contract`；该步骤已写入 CI，但尚未在远端为本 HEAD 运行。
-- [ ] 用户确认后创建 **Draft** Preview Release / tag `v1.6.2-preview.1`；不覆盖既有 tag、Release 或旧资产。
-- [ ] 由 Release workflow 构建 Windows NSIS，记录 CI 资产的 commit、大小、SHA-256。
+- [ ] 确认工作区干净；本地安装包构建提交为 `4b35eee`，最终待推送提交以 `git rev-parse HEAD` 为准。
+- [ ] 用户已确认允许正常推送 `main`；push 后在新 HEAD 上确认 CI 全绿，特别是新增的 `npm run test:contract`。
+- [ ] CI 全绿后，才为**同一个提交**创建并推送 tag `v1.6.2-preview.1`；不覆盖既有 tag、Release 或旧资产。
+- [ ] 由现有 Release workflow 构建 Windows NSIS 并生成 Draft；记录 CI 资产的 commit、大小、SHA-256。
 - [ ] 将 CI 资产 SHA-256 与本地包 `9CCE728A8BB9909A6F2D489263385204AE36E2510F23D052B5EE1C05AD37C903` 对比；不同则记录原因，不静默替换。
-- [ ] 下载 CI 资产，在干净环境核对文件名、版本、未签名状态，并人工完成安装/UAC/防火墙检查。
-- [ ] 复核 release note、CHANGELOG、版本号与 tag commit 一致。
-- [ ] 保持 Draft，不发布、不替换旧资产，等用户最终确认。
+- [ ] 下载 CI 资产，在干净环境核对文件名、版本、未签名状态；安装/UAC/防火墙检查仍为人工待办。
+- [ ] 复核 Draft `draft=true`、`prerelease=true`、tag 指向已通过 CI 的提交。
+- [ ] 保持 Draft，不发布、不设置 Latest、不替换旧资产，等用户最终确认。
 
 ## 6. 结论
 

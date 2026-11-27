@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.6.2-preview.1 - Preview (2026-11-21)
+## 1.6.2-preview.1 - Draft Preview（构建 2026-11-21；验收更新 2026-11-27）
 
 架构维护 Preview，不新增产品功能、不做视觉改版。
 

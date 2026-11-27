@@ -1,7 +1,8 @@
 # Filebridge-Lan 1.6.2-preview.1
 
-发布日期：2026-11-21
+构建日期：2026-11-21
 验收更新：2026-11-27
+状态：**未发布**（CI Draft 验收中）
 
 这是**架构维护 Preview**，不新增产品功能、不做视觉改版。目标是完成前端 Relay 分层、Rust/Node Hub
 按职责拆分，并把 Node/Rust 协议一致性纳入可重复的契约测试。
@@ -11,7 +12,8 @@
 | 项 | 值 |
 |---|---|
 | 版本 | `1.6.2-preview.1` |
-| 构建 commit | `4b35eee6a2039b3fd4fbbe2c386204ea8f5f2542` |
+| 本地安装包构建 commit | `4b35eee6a2039b3fd4fbbe2c386204ea8f5f2542` |
+| 最终待推送提交 | 本文件所在提交（以 `git rev-parse HEAD` 为准），与本地包构建提交分开记录 |
 | 本地安装包 | `src-tauri/target/release/bundle/nsis/Filebridge-Lan_1.6.2-preview.1_x64-setup.exe` |
 | 大小 | 5,770,115 字节（5.5 MB） |
 | SHA-256 | `9CCE728A8BB9909A6F2D489263385204AE36E2510F23D052B5EE1C05AD37C903` |
@@ -119,15 +121,15 @@ Node/Rust 保持同一协议，不强行共享代码结构。
 - 本包 NSIS 安装器的 UAC/防火墙（仅 Domain/Private）；
 - Relay 真实 WAN（仍为实验性，未验证）。
 
-## CI Draft 准备清单（未执行，等用户确认）
+## CI Draft 执行顺序（用户已确认推进）
 
-1. 确认 7 个本地提交与 HEAD `4b35eee`；工作区干净。
-2. 用户确认后 push 到 `origin/main`；确认新 HEAD 的 CI 全绿，特别是 `npm run test:contract`。
-3. 用户确认后创建 Draft Release / tag `v1.6.2-preview.1`；不覆盖旧 tag、Release 或资产。
-4. Release workflow 构建 NSIS，记录 CI 资产的 commit、大小、SHA-256，并与本地包
+1. 确认工作区干净；本地安装包构建提交为 `4b35eee`，最终待推送提交以 `git rev-parse HEAD` 为准。
+2. 用户已确认允许正常推送 `main`；push 后确认新 HEAD 的 CI 全绿，特别是 `npm run test:contract`。
+3. CI 全绿后，才为**同一个提交**创建并推送 tag `v1.6.2-preview.1`；不覆盖旧 tag、Release 或资产。
+4. 现有 Release workflow 构建 NSIS 并生成 Draft，记录 CI 资产 commit、大小、SHA-256，并与本地包
    `9CCE728A8BB9909A6F2D489263385204AE36E2510F23D052B5EE1C05AD37C903` 对比；不同则记录原因，不静默替换。
-5. 下载 CI 资产，在干净环境核对版本、未签名状态，并人工完成安装/UAC/防火墙检查。
-6. 复核 release note、CHANGELOG、版本号与 tag commit 一致；保持 Draft，等最终确认。
+5. 下载 CI 资产核对版本/未签名状态；安装、UAC/防火墙检查仍为人工待办。
+6. 确认 Draft `draft=true`、`prerelease=true`、tag 指向已通过 CI 的提交；保持 Draft，等最终确认。
 
 
 ## 安全边界
