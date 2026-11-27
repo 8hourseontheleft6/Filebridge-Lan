@@ -234,4 +234,6 @@ Rust 桌面 Hub 使用 **UDP 42081** 广播：
 **验收状态：** 历史 1.5.3 已在两台真实 Windows 电脑上验证发现、主机批准和文件传输主流程。
 1.6.2-preview.1 另由 Codex 在**宿主机 + Windows 虚拟机（同版本）**验证 Private 发现/显式批准/连接、
 Public 门禁与切回 Private 后的新请求与连接；真实双物理机、本包实际文件传输、Public 切换计时、
-最终 CI 安装包仍待人工验收。详见 `docs/ACCEPTANCE-1.6.2-preview.1.md`。
+最终 CI 安装包仍待人工验收。1.6.2-preview.2 修复安装器防火墙严格校验（Any/Public、禁用、重复、
+错误协议/端口、旧额外规则），安装器/UAC 仍待隔离环境验收。详见
+`docs/ACCEPTANCE-1.6.2-preview.1.md` 与 `docs/ACCEPTANCE-1.6.2-preview.2.md`。

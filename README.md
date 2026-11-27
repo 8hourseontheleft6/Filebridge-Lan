@@ -53,18 +53,21 @@ npm install
 npm run tauri build
 ```
 
-产物：`src-tauri/target/release/bundle/nsis/Filebridge-Lan_1.6.1_x64-setup.exe`
+产物：`src-tauri/target/release/bundle/nsis/Filebridge-Lan_1.6.2-preview.2_x64-setup.exe`
+
+> 当前源码是 **1.6.2-preview.2 Draft 候选**（未公开发布）；稳定版下载仍为 1.6.1。预览说明见
+> [docs/RELEASE-1.6.2-preview.2.md](docs/RELEASE-1.6.2-preview.2.md)。
 
 - 默认按当前用户安装到 `%LOCALAPPDATA%\Filebridge-Lan`
 - Windows 防火墙规则已内置进安装包，不再额外启动可见的 PowerShell 窗口：
-  - 规则已存在且指向安装目录的 `filebridge-lan.exe` 时，重装/升级**完全静默**：不弹 PowerShell 窗口，也不触发 UAC
-  - 只有首次安装，或规则缺失/失效/指向旧路径时，才需要一次管理员授权；此时脚本以隐藏窗口运行，安装结束即清理临时文件
+  - 规则已存在、指向安装目录的 `filebridge-lan.exe`、且为该程序唯一的 Domain/Private 入站 Allow 规则时，重装/升级**完全静默**：不弹 PowerShell 窗口，也不触发 UAC
+  - 只有首次安装，或规则缺失/失效、指向旧路径、存在旧 Any/Public 或额外规则时，才需要一次管理员授权；此时脚本以隐藏窗口运行，安装结束即清理临时文件
   - 只放行 Domain/Private 的 TCP 42080 + UDP 42081，不修改 Public 规则
 - 安装包未签名，Windows SmartScreen 可能提示“未知发布者”
 - 首次运行如防火墙弹窗，请允许专用网络（TCP 42080 + UDP 42081）
 - SHA-256 见 GitHub Release 的资产 digest
 
-版本说明：[docs/RELEASE-1.6.1.md](docs/RELEASE-1.6.1.md)
+版本说明：稳定版 [docs/RELEASE-1.6.1.md](docs/RELEASE-1.6.1.md) · 当前 Draft [docs/RELEASE-1.6.2-preview.2.md](docs/RELEASE-1.6.2-preview.2.md)
 
 > 从旧版本升级：首次启动会尝试把 `Downloads\FileBridge` 数据目录迁移到 `Downloads\Filebridge-Lan`。
 

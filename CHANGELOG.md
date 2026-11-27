@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.6.2-preview.2 - Draft Preview (2026-11-27)
+
+安装器防火墙修复版本；应用功能、协议、加密、大小限制、TTL、Public/Private 门禁不变。
+
+- 安装器不再用 `netsh`/`findstr` 匹配路径和端口文本，安装前后调用嵌入脚本的严格 `-Mode check`
+- 校验唯一、启用、入站 Allow、精确程序路径、TCP 42080/UDP 42081、仅 Domain,Private
+- 该程序只允许两条启用入站 Allow 规则；旧 Any/Public、禁用、重复、错误协议/端口、额外旧规则会触发修复
+- 写入后同一严格校验；失败分支不显示“专用 + 域”成功
+- `test:firewall` 改为 10 个 mock 规则场景，不读取/写入真实防火墙、不执行 apply
+- 未运行安装器；安装器/UAC/升级、真机、Safari、完整传输、Public 计时仍待验收
+- `v1.6.2-preview.1` 的 tag、Draft 与资产保持不变
+
 ## 1.6.2-preview.1 - Draft Preview（构建 2026-11-21；验收更新 2026-11-27）
 
 架构维护 Preview，不新增产品功能、不做视觉改版。
