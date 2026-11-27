@@ -58,8 +58,14 @@ function global:Get-NetFirewallApplicationFilter {
             Add-FbStat 'program-filter'
             foreach ($property in $global:FbApps.PSObject.Properties) {
                 $entry = $property.Value
-                if ($entry -and $entry.Program -and
-                    ([string]$entry.Program).Equals($Program, [StringComparison]::OrdinalIgnoreCase)) {
+                if (-not $entry -or -not $entry.Program) { continue }
+                try {
+                    $left = [IO.Path]::GetFullPath([string]$entry.Program)
+                    $right = [IO.Path]::GetFullPath([string]$Program)
+                } catch {
+                    continue
+                }
+                if ($left.Equals($right, [StringComparison]::OrdinalIgnoreCase)) {
                     [pscustomobject]@{
                         Program = [string]$entry.Program
                         RuleName = [string]$property.Name

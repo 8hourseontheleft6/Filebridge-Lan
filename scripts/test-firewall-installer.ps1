@@ -129,6 +129,7 @@ function Invoke-MockCase {
         $stats = @(Get-Content -LiteralPath $statsPath -ErrorAction SilentlyContinue)
         $allRuleCalls = @($stats | Where-Object { $_ -eq 'all-rule' }).Count
         $programFilterCalls = @($stats | Where-Object { $_ -eq 'program-filter' }).Count
+        Write-Host "STATS $Label all-rule=$allRuleCalls program-filter=$programFilterCalls"
         Assert-True ($allRuleCalls -eq 0) "$Label enumerated all firewall rules ($allRuleCalls calls)"
         Assert-True ($programFilterCalls -eq 1) "$Label did not narrow by program exactly once ($programFilterCalls calls)"
         Assert-True ($elapsed -lt 6) "$Label check did not exit promptly ($([math]::Round($elapsed, 2))s)"
