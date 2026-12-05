@@ -1171,7 +1171,7 @@ dependencies = [
 
 [[package]]
 name = "filebridge-lan"
-version = "1.6.2-preview.4"
+version = "1.6.2"
 dependencies = [
  "anyhow",
  "async_zip",
