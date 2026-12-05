@@ -28,6 +28,7 @@ import {
   handleClipboardWrite,
 } from './clipboard.mjs';
 import { handleEvents } from './events.mjs';
+import { handleBatchDownload } from './file-batch.mjs';
 import {
   handleDelete,
   handleDownload,
@@ -127,6 +128,13 @@ export async function route(req, res) {
   if (pathname === '/api/files' && req.method === 'GET') {
     if (!requireToken(req, res, url)) return;
     handleListFiles(res);
+    return;
+  }
+
+  if (pathname === '/api/files/batch') {
+    if (!requireToken(req, res, url)) return;
+    if (req.method !== 'GET') return sendJson(res, 405, { error: '方法不允许' });
+    await handleBatchDownload(res, url.searchParams.getAll('ids'));
     return;
   }
 

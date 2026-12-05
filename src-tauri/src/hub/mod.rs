@@ -420,6 +420,8 @@ mod clipboard;
 mod connect;
 mod events;
 mod files;
+mod file_batch;
+pub(crate) use file_batch::parse_ids as parse_batch_ids;
 mod uploads;
 
 use auth::{generate_session_code, get_session, pair, require_token, rotate_session, security_guard};
@@ -441,6 +443,7 @@ pub fn router(state: HubState) -> Router {
 
     let protected = Router::new()
         .route("/files", get(list_files))
+        .route("/files/batch", get(file_batch::download_batch))
         .route("/upload", post(upload))
         .route("/upload/chunk", post(upload_chunk))
         .route(

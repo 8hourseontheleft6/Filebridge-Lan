@@ -37,6 +37,14 @@ export function fileDownloadUrl(id: string, token: string, base = API_BASE): str
   return `${base}/api/files/${encodeURIComponent(id)}?token=${encodeURIComponent(token)}`;
 }
 
+export const MAX_BATCH_DOWNLOAD_FILES = 100;
+export const BATCH_DOWNLOAD_NAME = 'FileBridge-selected.zip';
+
+export function batchDownloadUrl(ids: string[], token: string, base = API_BASE): string {
+  const query = new URLSearchParams({ ids: ids.join(','), token });
+  return `${base}/api/files/batch?${query}`;
+}
+
 /** SSE stream URL used by the transfer event transport. */
 export function fileEventsUrl(token: string, base = API_BASE): string {
   return `${base}/api/events?token=${encodeURIComponent(token)}`;

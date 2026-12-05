@@ -17,6 +17,7 @@ export interface DownloadProgressPayload {
 
 export interface TauriEventMap {
   'download-progress': DownloadProgressPayload;
+  'peer-download': { kind: 'success' | 'error' | 'info'; text: string; path: string | null; saving: boolean };
 }
 
 export function listenTauriEvent<K extends keyof TauriEventMap>(

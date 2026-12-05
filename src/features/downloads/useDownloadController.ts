@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { fileDownloadUrl } from '../../api/filesApi';
+import { batchDownloadUrl, BATCH_DOWNLOAD_NAME, fileDownloadUrl, MAX_BATCH_DOWNLOAD_FILES } from '../../api/filesApi';
 import { makeTransferId } from '../../lib/transferId';
 import { tauri } from '../../platform/tauri';
 import {
@@ -29,6 +29,7 @@ import type {
 
 export interface DownloadControllerOptions {
   desktop: boolean;
+  nativePeerBatch: boolean;
   token: string;
   onToast: (toast: DownloadToast) => void;
 }
@@ -48,6 +49,7 @@ export interface DownloadController {
 
 export function useDownloadController({
   desktop,
+  nativePeerBatch,
   token,
   onToast,
 }: DownloadControllerOptions): DownloadController {
@@ -113,17 +115,18 @@ export function useDownloadController({
       if (savingRef.current || batchRef.current) return;
 
       if (!desktop) {
-        targets.forEach((file, index) => {
-          window.setTimeout(() => {
-            const anchor = document.createElement('a');
-            anchor.href = fileDownloadUrl(file.id, token);
-            anchor.download = file.name;
-            document.body.appendChild(anchor);
-            anchor.click();
-            anchor.remove();
-          }, index * 350);
-        });
-        onToastRef.current(browserBatchToast(targets.length));
+        if (targets.length > MAX_BATCH_DOWNLOAD_FILES) {
+          onToastRef.current({ text: `每次最多下载 ${MAX_BATCH_DOWNLOAD_FILES} 个文件，请减少选择后重试`, kind: 'error' });
+          return;
+        }
+        const batch = targets.length > 1;
+        startBrowserDownload(
+          batch ? batchDownloadUrl(targets.map((file) => file.id), token) : fileDownloadUrl(targets[0].id, token),
+          batch ? BATCH_DOWNLOAD_NAME : targets[0].name,
+        );
+        if (!nativePeerBatch) {
+          onToastRef.current(browserBatchToast(targets.length));
+        }
         return;
       }
 
@@ -146,7 +149,7 @@ export function useDownloadController({
         setBatchSaving(false);
       }
     },
-    [desktop, saveOne, token],
+    [desktop, nativePeerBatch, saveOne, token],
   );
 
   const cancelDownload = useCallback(() => {
@@ -222,4 +225,15 @@ export function useDownloadController({
     openDownloadDir,
     downloadUrl,
   };
+}
+
+// Invoke synchronously in the button's user gesture. One attachment request,
+// not a timer per file; the browser owns the transfer and its download UI.
+export function startBrowserDownload(href: string, filename: string): void {
+  const anchor = document.createElement('a');
+  anchor.href = href;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
 }

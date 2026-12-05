@@ -1,6 +1,6 @@
 [package]
 name = "filebridge-lan"
-version = "1.6.2-preview.3"
+version = "1.6.2-preview.4"
 description = "Filebridge-Lan：局域网文件传输（Tauri 桌面端）"
 authors = ["Filebridge-Lan contributors"]
 license = "MIT"
@@ -22,14 +22,17 @@ serde_json = "1"
 axum = { version = "0.8", features = ["ws"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "fs", "io-util", "sync", "time"] }
 tower-http = { version = "0.6", features = ["cors", "fs"] }
-tokio-util = { version = "0.7", features = ["io"] }
+tokio-util = { version = "0.7", features = ["io", "compat"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
 futures-util = "0.3"
 sha2 = "0.10"
+reqwest = { version = "0.13", default-features = false, features = ["json", "stream"] }
+tempfile = "3"
 uuid = { version = "1", features = ["v4"] }
 local-ip-address = "0.6"
 percent-encoding = "2"
 anyhow = "1"
+async_zip = { version = "0.0.18", features = ["tokio"] }
 rfd = "0.15"
 
 [target.'cfg(windows)'.dependencies]

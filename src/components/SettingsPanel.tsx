@@ -86,7 +86,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
           <BrandMark variant="app" size={38} className="about-mark" />
           <div>
             <strong>Filebridge-Lan</strong>
-            <span>版本 1.6.2 Preview 3</span>
+            <span>版本 1.6.2 Preview 4</span>
           </div>
           <button
             type="button"

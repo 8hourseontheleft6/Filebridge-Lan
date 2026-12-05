@@ -74,6 +74,7 @@ Host/Origin 白名单：
 | GET | `/api/upload/chunk/:id` | token | 查询服务端已确认 `offset`；已完成时返回文件元数据 |
 | DELETE | `/api/upload/chunk/:id` | token | 取消上传并清理临时分块；`204` |
 | GET | `/api/events?token=` | token | SSE 上传事件 |
+| GET | `/api/files/batch?ids=<逗号分隔的 ID>&token=` | token | 所选文件的一个 ZIP 附件 |
 | GET | `/api/files/:id?token=` | token | 下载；支持 `Range` |
 | DELETE | `/api/files/:id` | token | 删除文件与元数据 |
 | GET | `/api/clipboard` | token | 读取文字同步快照 |
@@ -111,6 +112,8 @@ Authorization: Bearer <token>
 - 无 Range：`200` + `Content-Length` + `Content-Disposition`
 - Range：`206` + `Content-Range`
 - 非法 Range：`416`
+- 浏览器多选下载：Node 和 Rust Hub 将 1–100 个不同的文件 ID 打成一个流式 ZIP，不在浏览器内拼接文件。单选继续下载原文件；ZIP 不支持 Range。
+- ZIP 条目仅使用安全文件名，同名条目加编号；所选文件缺失时拒绝整批，传输中发现大小或 SHA-256 不符时中断响应。
 
 ### 分块上传（断点续传）
 

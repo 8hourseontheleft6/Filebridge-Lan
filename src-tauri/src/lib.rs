@@ -5,6 +5,7 @@ pub mod downloads;
 pub mod hub;
 pub mod lan_service;
 pub mod network_profile;
+mod peer_downloads;
 pub mod single_instance;
 
 use std::path::PathBuf;
@@ -109,6 +110,7 @@ pub fn run() {
             downloads::save_download,
             downloads::cancel_download,
             downloads::open_path,
+            peer_downloads::set_peer_download_target,
             lan_service::lan_service_refresh,
             lan_service::lan_service_status,
             lan_service::discovery_peers,
@@ -137,6 +139,17 @@ pub fn run() {
                 data_dir.clone(),
                 default_download_dir,
             ));
+            app.manage(peer_downloads::PeerDownloadState::default());
+            let main = app
+                .config()
+                .app
+                .windows
+                .iter()
+                .find(|window| window.label == "main")
+                .ok_or("Missing main window configuration")?;
+            tauri::WebviewWindowBuilder::from_config(app, main)?
+                .on_download(peer_downloads::on_download)
+                .build()?;
 
             lan_service::spawn_monitor(handle);
 

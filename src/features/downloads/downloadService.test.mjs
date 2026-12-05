@@ -42,7 +42,7 @@ test('a saved file reports whether it already existed', () => {
 test('batch and browser summaries keep the counts', () => {
   assert.deepEqual(batchSavedToast(2, 3), { text: '已保存 2/3 个文件', kind: 'success' });
   assert.deepEqual(browserBatchToast(4), {
-    text: '已开始下载 4 个文件，请查看浏览器下载列表',
+    text: '已请求下载 ZIP（4 个文件），请查看浏览器下载列表',
     kind: 'info',
   });
 });

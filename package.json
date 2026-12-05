@@ -1,6 +1,6 @@
 {
   "name": "filebridge-lan",
-  "version": "1.6.2-preview.3",
+  "version": "1.6.2-preview.4",
   "private": true,
   "license": "MIT",
   "author": "Filebridge-Lan contributors",
@@ -22,6 +22,7 @@
     "test:bridge": "node scripts/bridge-smoke.mjs",
     "test:firewall": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/test-firewall-installer.ps1",
     "test:version": "node scripts/version-consistency.mjs",
+    "test:selection-ui": "node scripts/selection-ui-smoke.mjs",
     "test:connection": "node --experimental-strip-types --import ./scripts/node-ts-resolve.mjs --test src/lib/connectionMonitor.test.mjs",
     "test:clipboard": "node --experimental-strip-types --import ./scripts/node-ts-resolve.mjs --test src/lib/clipboard.test.mjs src/features/clipboard/clipboardService.test.mjs",
     "test:lan": "node --experimental-strip-types --import ./scripts/node-ts-resolve.mjs --test src/features/network/lanAddress.test.mjs && node --test scripts/lan-ips.test.mjs",
@@ -35,7 +36,8 @@
     "qrcode.react": "^4.2.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "ws": "^8.21.0"
+    "ws": "^8.21.0",
+    "yazl": "3.3.1"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.5.0",
@@ -45,6 +47,7 @@
     "@vitejs/plugin-react": "^4.4.1",
     "esbuild": "^0.28.0",
     "typescript": "^5.8.3",
-    "vite": "^6.3.5"
+    "vite": "^6.3.5",
+    "yauzl": "3.4.0"
   }
 }

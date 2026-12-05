@@ -67,6 +67,8 @@ export const tauri = {
   openDownloadDir: () => invoke<void>('open_download_dir'),
   saveDownload: (id: string, transferId?: string) =>
     invoke<SavedFile>('save_download', transferId ? { id, transferId } : { id }),
+  setPeerDownloadTarget: (peerId: string | null) =>
+    invoke<DiscoveryPeer | null>('set_peer_download_target', { peerId }),
   cancelDownload: (transferId: string) => invoke<void>('cancel_download', { transferId }),
   openPath: (path: string) => invoke<void>('open_path', { path }),
   openExternal: (url: string) => invoke<void>('open_external', { url }),

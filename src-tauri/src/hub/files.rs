@@ -172,7 +172,7 @@ pub(crate) fn sanitize_name(raw: &str) -> String {
     safe
 }
 
-fn content_disposition(name: &str) -> String {
+pub(super) fn content_disposition(name: &str) -> String {
     let ascii: String = name
         .chars()
         .map(|c| if c.is_ascii_graphic() || c == ' ' { c } else { '_' })

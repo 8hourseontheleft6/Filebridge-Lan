@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isIosDevice, isTauriHost } from '../platform/runtime';
 import { tauri } from '../platform/tauri';
+import { listenTauriEvent, type UnlistenFn } from '../platform/tauriEvents';
 import { listPhoneHosts, resolvePhoneBase } from '../features/network/lanAddress';
 import type { LanServiceStatus } from '../features/network/types';
 import { useSessionController } from '../features/session/useSessionController';
@@ -60,11 +61,15 @@ export function HttpTransfer({ lanService = null, networkBlocked = false }: Http
   const refreshSpinTimerRef = useRef<number | null>(null);
   const [peerFrame, setPeerFrame] = useState<NearbyPeer | null>(null);
   const [peerState, setPeerState] = useState<'waiting' | 'connected'>('waiting');
+  const [peerSaving, setPeerSaving] = useState('');
   const peerFrameRef = useRef<HTMLIFrameElement>(null);
+  const selectingPeer = useRef(false);
   const localBrowser = window.location.hostname === 'localhost'
     || window.location.hostname === '127.0.0.1'
     || window.location.hostname === '::1';
-  const autoConnect = new URLSearchParams(window.location.search).get('connect') === '1'
+  const peerConnect = new URLSearchParams(window.location.search).get('connect') === '1';
+  const nativePeerBatch = peerConnect && window.parent !== window;
+  const autoConnect = peerConnect
     || (!desktop && !localBrowser);
   const localHubAccess = desktop
     || window.location.hostname === 'localhost'
@@ -123,6 +128,51 @@ export function HttpTransfer({ lanService = null, networkBlocked = false }: Http
     setToast({ text: '主机已允许连接', kind: 'success' });
   }, [session.acceptConnectedToken]);
 
+  const openPeer = useCallback(async (peer: NearbyPeer) => {
+    if (selectingPeer.current) return;
+    selectingPeer.current = true;
+    try {
+      const target = await tauri.setPeerDownloadTarget(peer.id);
+      setPeerFrame(target);
+    } catch (reason) {
+      setToast({ text: String(reason), kind: 'error' });
+    } finally {
+      selectingPeer.current = false;
+    }
+  }, []);
+
+  const closePeer = useCallback(() => {
+    setPeerFrame(null);
+    setPeerSaving('');
+    void tauri.setPeerDownloadTarget(null).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!desktop) return;
+    let disposed = false;
+    let unlisten: UnlistenFn | undefined;
+    void listenTauriEvent('peer-download', ({ kind, text, path, saving }) => {
+      if (saving) {
+        setPeerSaving(text);
+      } else {
+        if (kind !== 'info' || text === '已取消保存') setPeerSaving('');
+        setToast({ kind, text, path: path ?? undefined });
+      }
+    }).then((dispose) => {
+      if (disposed) dispose();
+      else unlisten = dispose;
+    }).catch(() => {});
+    return () => {
+      disposed = true;
+      unlisten?.();
+      void tauri.setPeerDownloadTarget(null).catch(() => {});
+    };
+  }, [desktop]);
+
+  useEffect(() => {
+    if (peerFrame && (publicPaused || serviceUnavailable)) closePeer();
+  }, [closePeer, peerFrame, publicPaused, serviceUnavailable]);
+
   useEffect(() => {
     if (!peerFrame) return;
     setPeerState('waiting');
@@ -148,6 +198,7 @@ export function HttpTransfer({ lanService = null, networkBlocked = false }: Http
 
   const downloads = useDownloadController({
     desktop,
+    nativePeerBatch,
     token,
     onToast: setToast,
   });
@@ -172,11 +223,11 @@ export function HttpTransfer({ lanService = null, networkBlocked = false }: Http
   }, [batchDeleting, saveFileAction]);
 
   const saveSelected = useCallback(() => {
-    if (batchDeleting) return;
+    if (batchDeleting || online === false) return;
     const targets = files.filter((file) => selectedIds.has(file.id));
     if (targets.length === 0) return;
     void saveSelectedAction(targets);
-  }, [batchDeleting, files, saveSelectedAction, selectedIds]);
+  }, [batchDeleting, files, online, saveSelectedAction, selectedIds]);
 
   const spinRefresh = useCallback(() => {
     if (refreshSpinTimerRef.current !== null) window.clearTimeout(refreshSpinTimerRef.current);
@@ -722,6 +773,7 @@ export function HttpTransfer({ lanService = null, networkBlocked = false }: Http
           online={online}
           desktop={desktop}
           needsPicker={needsPicker}
+          nativePeerBatch={nativePeerBatch}
           pendingFiles={pendingFiles}
           refreshSpinning={refreshSpinning}
           error={error}
@@ -742,7 +794,7 @@ export function HttpTransfer({ lanService = null, networkBlocked = false }: Http
           onOpenPath={openPath}
           onDeleteFile={(id) => void deleteFile(id)}
           downloadUrl={downloadUrl}
-          onBrowserDownload={() => setToast({ text: '已开始下载，请查看浏览器下载列表', kind: 'info' })}
+          onBrowserDownload={() => setToast({ text: '下载请求已发出，请查看浏览器下载列表', kind: 'info' })}
         />
 
         <TransferProgress
@@ -835,7 +887,7 @@ export function HttpTransfer({ lanService = null, networkBlocked = false }: Http
         </article>
 
         <NearbyComputers
-          onConnect={setPeerFrame}
+          onConnect={(peer) => void openPeer(peer)}
           activePeerId={peerFrame?.id}
           activeState={peerState}
         />
@@ -868,10 +920,11 @@ export function HttpTransfer({ lanService = null, networkBlocked = false }: Http
               <strong>正在连接 {peerFrame.name}</strong>
               <span>{peerFrame.ip}:{peerFrame.port}</span>
             </div>
-            <button type="button" className="btn btn-ghost btn-small" onClick={() => setPeerFrame(null)}>
+            <button type="button" className="btn btn-ghost btn-small" onClick={closePeer}>
               关闭
             </button>
           </header>
+          {peerSaving && <p className="peer-save-status" role="status">{peerSaving} · 请勿退出</p>}
           <iframe
             ref={peerFrameRef}
             className="peer-frame"
@@ -882,7 +935,7 @@ export function HttpTransfer({ lanService = null, networkBlocked = false }: Http
       )}
 
       {toast && (
-        <div className={`toast toast-${toast.kind}`} role="status">
+        <div className={`toast toast-${toast.kind}${peerFrame ? ' toast-over-peer' : ''}`} role="status">
           <span className="toast-text">{toast.text}</span>
           {toast.path && (
             <button type="button" className="toast-action" onClick={() => openPath(toast.path!)}>

@@ -47,7 +47,7 @@ impl DownloadState {
         }
     }
 
-    fn current_dir(&self) -> String {
+    pub(crate) fn current_dir(&self) -> String {
         let settings = self.settings.lock().unwrap_or_else(|error| error.into_inner());
         settings
             .download_dir
@@ -80,7 +80,7 @@ fn persist_settings(path: &Path, settings: &Settings) -> Result<(), String> {
     std::fs::write(path, bytes).map_err(|error| format!("保存设置失败: {error}"))
 }
 
-fn split_name(name: &str) -> (String, Option<String>) {
+pub(crate) fn split_name(name: &str) -> (String, Option<String>) {
     match name.rsplit_once('.') {
         Some((stem, extension)) if !stem.is_empty() => (stem.to_string(), Some(extension.to_string())),
         _ => (name.to_string(), None),

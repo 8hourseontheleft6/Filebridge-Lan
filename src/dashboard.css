@@ -445,6 +445,34 @@ input {
   font-weight: 700;
 }
 
+.files-card-head {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.files-card-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.files-card-head .card-actions {
+  margin-inline-start: auto;
+  max-inline-size: 100%;
+}
+
+/* In a narrow card, prioritize the three selection controls over refresh. */
+.files-card {
+  container-type: inline-size;
+}
+
+@container (max-width: 290px) {
+  .files-card-head.is-selecting .files-refresh {
+    display: none;
+  }
+}
+
 .btn {
   padding: 9px 14px;
   border: 1px solid transparent;
@@ -1896,6 +1924,17 @@ input {
   display: flex;
   flex-direction: column;
   background: #f3f5f9;
+}
+
+.toast.toast-over-peer {
+  z-index: 111;
+}
+
+.peer-save-status {
+  padding: 6px 16px;
+  color: var(--text);
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
 }
 
 .peer-frame-head {

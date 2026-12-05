@@ -18,6 +18,7 @@ interface FileListCardProps {
   online: boolean | null;
   desktop: boolean;
   needsPicker: boolean;
+  nativePeerBatch: boolean;
   pendingFiles: File[];
   refreshSpinning: boolean;
   error: string;
@@ -56,6 +57,7 @@ export function FileListCard({
   online,
   desktop,
   needsPicker,
+  nativePeerBatch,
   pendingFiles,
   refreshSpinning,
   error,
@@ -80,35 +82,20 @@ export function FileListCard({
 }: FileListCardProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const mediaInputRef = useRef<HTMLInputElement>(null);
+  const selecting = selectedIds.size > 0;
+  const batchDisabled = online === false || batchSaving || batchDeleting || savingId !== null;
+  const saveLabel = `${desktop || nativePeerBatch ? '保存所选' : '下载所选'} (${selectedIds.size})`;
+  const saveTitle = !desktop && !nativePeerBatch && selectedIds.size > 1 ? `${saveLabel} · ZIP` : saveLabel;
+  const deleteLabel = batchDeleting ? '删除中…' : `删除所选 (${selectedIds.size})`;
 
   return (
     <article className="card files-card">
-      <div className="card-head">
-        <div>
+      <div className={`card-head files-card-head${selecting ? ' is-selecting' : ''}`}>
+        <div className="files-card-title">
           <h2>文件列表</h2>
+          <span className="count-badge">{files.length}</span>
         </div>
         <div className="card-actions">
-          <span className="count-badge">{files.length}</span>
-          {selectedIds.size > 0 && (
-            <button
-              type="button"
-              className="btn btn-primary btn-small"
-              onClick={onSaveSelected}
-              disabled={online === false || batchSaving || batchDeleting || savingId !== null}
-            >
-              {desktop ? '保存所选' : '下载所选'} ({selectedIds.size})
-            </button>
-          )}
-          {selectedIds.size > 0 && (
-            <button
-              type="button"
-              className="btn btn-danger btn-small"
-              onClick={onDeleteSelected}
-              disabled={online === false || batchDeleting || batchSaving || savingId !== null}
-            >
-              {batchDeleting ? '删除中…' : `删除所选 (${selectedIds.size})`}
-            </button>
-          )}
           {files.length > 0 && (
             <button
               type="button"
@@ -125,24 +112,28 @@ export function FileListCard({
           <button
             type="button"
             className="btn btn-ghost btn-icon-round"
-            onClick={() => {
-              if (online === false) return;
-              inputRef.current?.click();
-            }}
-            disabled={online === false}
-            aria-label="选择文件上传"
-            title="选择文件上传"
+            onClick={selecting ? onSaveSelected : () => inputRef.current?.click()}
+            disabled={selecting ? batchDisabled : online === false}
+            aria-label={selecting ? saveLabel : '选择文件上传'}
+            title={selecting ? saveTitle : '选择文件上传'}
           >
-            <Icon name="plus" size={15} />
+            <Icon name={selecting ? 'download' : 'plus'} size={15} />
           </button>
-          {desktop && (
-            <button type="button" className="btn btn-ghost btn-icon-round" onClick={onOpenDownloadDir} title="打开下载文件夹" aria-label="打开下载文件夹">
-              <Icon name="folder" size={14} />
+          {(desktop || selecting) && (
+            <button
+              type="button"
+              className={`btn btn-${selecting ? 'danger' : 'ghost'} btn-icon-round`}
+              onClick={selecting ? onDeleteSelected : onOpenDownloadDir}
+              disabled={selecting && batchDisabled}
+              title={selecting ? deleteLabel : '打开下载文件夹'}
+              aria-label={selecting ? deleteLabel : '打开下载文件夹'}
+            >
+              <Icon name={selecting ? 'trash' : 'folder'} size={14} />
             </button>
           )}
           <button
             type="button"
-            className="btn btn-ghost btn-icon-round"
+            className="btn btn-ghost btn-icon-round files-refresh"
             aria-label="刷新文件列表"
             title="刷新"
             onClick={onRefresh}
@@ -158,7 +149,7 @@ export function FileListCard({
         </p>
       )}
 
-      {needsPicker && (
+      {needsPicker && !selecting && (
         <div className="ios-media-picker">
           <button type="button" className="btn btn-small btn-ghost" onClick={() => mediaInputRef.current?.click()} disabled={online === false}>
             选择照片 / 视频

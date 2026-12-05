@@ -15,6 +15,7 @@ import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import yauzl from 'yauzl';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
@@ -44,7 +45,8 @@ function request(base, pathname, { method = 'GET', headers = {}, body, localAddr
     const req = http.request(url, { method, headers, localAddress }, (res) => {
       const chunks = [];
       res.on('data', (chunk) => chunks.push(chunk));
-      res.on('end', () => {
+    res.on('error', reject);
+    res.on('end', () => {
         const raw = Buffer.concat(chunks);
         const text = raw.toString('utf8');
         let json = null;
@@ -431,6 +433,42 @@ async function runContract(hub) {
   expectStatus(range, 206, 'range download');
   assert.equal(range.headers['content-range'], `bytes 100-199/${bytes.length}`);
   assert.ok(range.raw.equals(bytes.subarray(100, 200)), 'range bytes match');
+
+  const secondId = crypto.randomUUID();
+  const secondBytes = Buffer.from('second entry with the same filename');
+  const secondUpload = await request(hub.base, `/api/upload/chunk?name=${encodeURIComponent(uploadName)}&id=${secondId}&offset=0&total=${secondBytes.length}`, {
+    method: 'POST', headers: { ...auth, 'Content-Type': 'application/octet-stream' }, body: secondBytes,
+  });
+  expectStatus(secondUpload, 201, 'second batch fixture');
+  const batchPath = `/api/files/batch?ids=${encodeURIComponent(`${uploadId},${secondId}`)}`;
+  expectStatus(await request(hub.base, batchPath), 401, 'batch download requires token');
+  expectStatus(await request(hub.base, `/api/files/batch?ids=${uploadId},${uploadId}`, { headers: auth }), 400, 'duplicate batch ID');
+  expectStatus(await request(hub.base, `/api/files/batch?ids=..%2Finvalid`, { headers: auth }), 400, 'batch only accepts file IDs');
+  expectStatus(await request(hub.base, `/api/files/batch?ids=${uploadId}&ids=${secondId}`, { headers: auth }), 400, 'duplicate ids parameter');
+  expectStatus(await request(hub.base, `/api/files/batch?ids=${uploadId},${crypto.randomUUID()}`, { headers: auth }), 404, 'missing file rejects whole batch');
+
+  const queryToken = auth.Authorization.slice('Bearer '.length);
+  const archive = await request(hub.base, `${batchPath}&token=${encodeURIComponent(queryToken)}`);
+  expectStatus(archive, 200, 'browser batch download');
+  assert.equal(archive.headers['content-type'], 'application/zip');
+  assert.match(archive.headers['content-disposition'], /^attachment; filename="FileBridge-selected.zip"/);
+  const entries = [];
+  const zip = await yauzl.fromBufferPromise(archive.raw);
+  for await (const entry of zip.eachEntry()) {
+    const stream = await zip.openReadStreamPromise(entry);
+    const chunks = [];
+    for await (const chunk of stream) chunks.push(chunk);
+    entries.push([entry.fileName, Buffer.concat(chunks)]);
+  }
+  assert.deepEqual(entries, [[uploadName, bytes], ['contract-测试 (1).bin', secondBytes]]);
+
+  // Corruption of the stored bytes must interrupt the response, not return a
+  // valid archive of corrupted data. Change only this disposable test fixture.
+  const secondPath = path.join(hub.dataDir, 'files', `${secondId}.bin`);
+  await fs.promises.writeFile(secondPath, Buffer.alloc(secondBytes.length));
+  await assert.rejects(request(hub.base, batchPath, { headers: auth }), 'SHA mismatch interrupts ZIP');
+  await fs.promises.writeFile(secondPath, secondBytes);
+  expectStatus(await request(hub.base, `/api/files/${secondId}`, { method: 'DELETE', headers: auth }), 204, 'remove second fixture');
 
   const removed = await request(hub.base, `/api/files/${uploadId}`, { method: 'DELETE', headers: auth });
   expectStatus(removed, 204, 'delete');
