@@ -8,6 +8,7 @@ import path from 'node:path';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+const npmLock = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8'));
 const tauri = JSON.parse(fs.readFileSync(path.join(ROOT, 'src-tauri', 'tauri.conf.json'), 'utf8'));
 const cargo = fs.readFileSync(path.join(ROOT, 'src-tauri', 'Cargo.toml'), 'utf8');
 const cargoVersion = /^version\s*=\s*"([^"]+)"/m.exec(cargo)?.[1];
@@ -15,6 +16,8 @@ const lock = fs.readFileSync(path.join(ROOT, 'src-tauri', 'Cargo.lock'), 'utf8')
 const lockVersion = /\[\[package\]\]\r?\nname = "filebridge-lan"\r?\nversion = "([^"]+)"/.exec(lock)?.[1];
 
 assert.equal(tauri.version, pkg.version, 'tauri version');
+assert.equal(npmLock.version, pkg.version, 'package-lock.json version');
+assert.equal(npmLock.packages[''].version, pkg.version, 'package-lock.json root package version');
 assert.equal(cargoVersion, pkg.version, 'Cargo.toml version');
 assert.equal(lockVersion, pkg.version, 'Cargo.lock package version');
 

@@ -8,11 +8,11 @@ export type { ClipboardSnapshot };
 /** Outcome of a user or polling action that may fail with a mapped message. */
 export type ClipboardResult<T> =
   | { ok: true; value: T }
-  | { ok: false; message: string; dropsText: boolean };
+  | { ok: false; message: string; dropsText: boolean; needsRefresh?: boolean };
 
 /** Result of one system-clipboard poll (desktop -> Hub). */
 export type SystemPullResult =
-  | { kind: 'skipped' }
+  | { kind: 'skipped'; systemHash?: string }
   | { kind: 'pushed'; snapshot: ClipboardSnapshot; systemHash: string }
   | { kind: 'failed'; message: string; dropsText: boolean };
 

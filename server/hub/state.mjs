@@ -69,6 +69,7 @@ export function newSessionCode() {
 export const state = {
   sessionCode: newSessionCode(),
   tokens: new Map(),
+  inboxes: new Map(),
 
   pairFailures: new Map(),
   pairGlobal: { count: 0, resetAt: 0 },

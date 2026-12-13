@@ -1,12 +1,6 @@
 /** File list types (single source of truth for `HubFile`). */
-export interface HubFile {
-  id: string;
-  name: string;
-  size: number;
-  sha256: string;
-  mime: string;
-  createdAt: number;
-}
+import type { HubFile } from '../../api/filesApi';
+export type { HubFile };
 
 /** Per-request transport options; the connection probe keeps its own timeout. */
 export interface FilesRequestOptions {

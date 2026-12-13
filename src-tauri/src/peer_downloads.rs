@@ -267,12 +267,14 @@ async fn save_peer_files(
                 ],
                 "_",
             ));
+            meta.folder.checked_path(&meta.name, meta.size)?;
             Ok((meta, name))
         })
         .collect::<Result<Vec<_>, &str>>()?;
     let dir = PathBuf::from(app.state::<DownloadState>().current_dir());
     ensure_active(app, target)?;
     let description = if let [(meta, name)] = entries.as_slice() {
+        let name = meta.folder.relative_path.as_deref().unwrap_or(name);
         format!(
             "是否将「{name}」（{} 字节）保存到本机下载目录？\n{}",
             meta.size,
@@ -280,7 +282,7 @@ async fn save_peer_files(
         )
     } else {
         format!(
-            "是否将选中的 {} 个文件保存到本机下载目录？\n{}",
+            "是否将选中的 {} 个文件保存到本机下载目录？文件夹会保留子目录结构。\n{}",
             entries.len(),
             dir.display()
         )
@@ -358,9 +360,10 @@ async fn save_peer_entry(
     if response.status() != StatusCode::OK || response.content_length() != Some(meta.size) {
         return Err("对方未返回完整文件，或文件长度与清单不一致".into());
     }
-    let temp = write_verified(response, dir, meta, || ensure_active(app, target)).await?;
+    let dir = downloads::destination_dir(dir, meta).await?;
+    let temp = write_verified(response, &dir, meta, || ensure_active(app, target)).await?;
     ensure_active(app, target)?;
-    persist_verified(temp, dir, name)
+    downloads::persist_verified(temp, &dir, name)
 }
 
 async fn read_peer_list(mut response: reqwest::Response) -> Result<Vec<Meta>, String> {
@@ -408,25 +411,6 @@ async fn write_verified(
     file.sync_all().await.map_err(|_| "写入本机下载目录失败")?;
     drop(file);
     Ok(temp)
-}
-
-fn persist_verified(mut temp: NamedTempFile, dir: &Path, name: &str) -> Result<PathBuf, String> {
-    let (stem, extension) = downloads::split_name(name);
-    for index in 0..1000 {
-        let path = dir.join(match (index, &extension) {
-            (0, _) => name.to_owned(),
-            (_, Some(ext)) => format!("{stem} ({index}).{ext}"),
-            (_, None) => format!("{stem} ({index})"),
-        });
-        match temp.persist_noclobber(&path) {
-            Ok(_) => return Ok(path),
-            Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
-                temp = error.file
-            }
-            Err(_) => return Err("无法提交已校验的文件".into()),
-        }
-    }
-    Err("下载目录中存在过多同名文件".into())
 }
 
 #[cfg(test)]
@@ -518,6 +502,7 @@ mod tests {
         Meta {
             id: Uuid::new_v4().to_string(),
             name: "测试 文件.bin".into(),
+            folder: Default::default(),
             size: body.len() as u64,
             sha256: format!("{:x}", Sha256::digest(body)),
             mime: "application/octet-stream".into(),
@@ -543,7 +528,7 @@ mod tests {
         .await
         .unwrap();
         assert!(temp.path().extension().is_some_and(|ext| ext == "part"));
-        let result = persist_verified(temp, dir.path(), &meta.name).unwrap();
+        let result = downloads::persist_verified(temp, dir.path(), &meta.name).unwrap();
         assert_eq!(result.file_name().unwrap(), "测试 文件 (1).bin");
         assert_eq!(std::fs::read(result).unwrap(), body);
         assert_eq!(

@@ -110,6 +110,35 @@ test('XHR 409 exposes the server offset', async () => {
   });
 });
 
+test('both chunk transports send the same folder metadata on resume', async () => {
+  const folder = {id: 'e54d336c-9cf5-4f69-8dcb-80730cb49d13', count: 2, relativePath: '资料 #1/甲&乙/a b.bin'};
+  const options = request({folder, offset: 4});
+  const urls = [];
+  await withFakeXhr(async () => {
+    const promise = uploadChunkXhr(options);
+    const xhr = FakeXhr.last;
+    urls.push(xhr.url);
+    xhr.status = 200;
+    xhr.responseText = JSON.stringify({offset: 8, complete: true});
+    xhr.onload();
+    await promise;
+  });
+  const original = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url, init) => {
+      if (init.method === 'POST') urls.push(String(url));
+      return new Response(JSON.stringify({offset: 8, complete: true}));
+    };
+    await uploadChunkFetch(options);
+  } finally { globalThis.fetch = original; }
+  assert.equal(urls[0], urls[1]);
+  const params = new URL(urls[0]).searchParams;
+  assert.equal(params.get('relativePath'), folder.relativePath);
+  assert.equal(params.get('folderId'), folder.id);
+  assert.equal(params.get('folderCount'), '2');
+  assert.equal(params.get('offset'), '4');
+});
+
 test('XHR 401 keeps the status and server message for the service', async () => {
   await withFakeXhr(async () => {
     const promise = uploadChunkXhr(request());

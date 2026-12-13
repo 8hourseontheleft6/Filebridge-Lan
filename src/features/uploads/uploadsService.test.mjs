@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { ChunkUploadError } from '../../api/uploadApi.ts';
+import { folderManifest } from './folderService.ts';
 import {
   UploadCancelledError,
   advanceUploadQueue,
@@ -22,6 +23,21 @@ const SAVED = {
 function fakeFile(size = 8, name = 'a.bin') {
   return { name, size, type: '', slice: () => ({}) };
 }
+
+test('folder selection validates the complete tree before upload and preserves nested names', () => {
+  const item = (path, size = 0) => ({ ...fakeFile(size, path.split('/').at(-1)), webkitRelativePath: path });
+  const files = [item('目录/甲/a.txt', 42), item('目录/乙/a.txt')];
+  assert.deepEqual(folderManifest(files), {root: '目录', count: 2, bytes: 42});
+  assert.equal(createUploadState(files[0], 'id', 0).name, files[0].webkitRelativePath);
+  for (const invalid of [[], [fakeFile()], [item('a/../b')], [item('D:/a')], [item('a/con.txt')],
+    [item('a/b'), item('a/B')], [item('a/b'), item('a/b/c')], [item('a/b/c'), item('a/b')],
+    [item('a/b'), item('c/b')], [item('a/b', 100 * 1024 ** 3), item('a/c', 1)]]) {
+    assert.throws(() => folderManifest(invalid));
+  }
+  const many = Array.from({length: 101}, (_, i) => item(`文件夹/文件${i}`));
+  assert.equal(folderManifest(many.slice(0, 100)).count, 100);
+  assert.throws(() => folderManifest(many), /100/);
+});
 
 function incomplete(offset = 0) {
   return { offset, complete: false, diagnostics: null };

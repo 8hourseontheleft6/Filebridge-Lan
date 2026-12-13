@@ -109,6 +109,39 @@ test('timeouts surface as ApiError kind timeout', async () => {
   );
 });
 
+// Headers arrive immediately; the body stalls until the transport cancels it.
+function stalledBody(signal, status = 200) {
+  return new Response(new ReadableStream({
+    start(stream) {
+      signal.addEventListener('abort', () => stream.error(signal.reason), { once: true });
+    },
+  }), { status });
+}
+
+test('timeout covers the response body after headers arrive', { timeout: 1500 }, async () => {
+  const { client, calls } = makeClient((_, { signal }) => stalledBody(signal));
+  await assert.rejects(client.post('/api/clipboard', { text: 'draft' }, { timeoutMs: 25 }), { kind: 'timeout' });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].init.signal.aborted, true);
+});
+
+test('a stalled error body cannot mask a rejected session', { timeout: 1500 }, async () => {
+  const { client } = makeClient((_, { signal }) => stalledBody(signal, 401));
+  await assert.rejects(client.get('/api/clipboard', { timeoutMs: 25 }), { kind: 'http', status: 401 });
+});
+
+test('caller cancellation works before fetch and while reading a body', { timeout: 1500 }, async () => {
+  const controller = new AbortController();
+  const { client, calls } = makeClient((_, { signal }) => {
+    setTimeout(() => controller.abort(), 10);
+    return stalledBody(signal);
+  });
+  const load = () => client.get('/api/clipboard', { signal: controller.signal });
+  await assert.rejects(load(), { kind: 'aborted' });
+  await assert.rejects(load(), { kind: 'aborted' });
+  assert.equal(calls.length, 1);
+});
+
 test('network failures surface as ApiError kind network', async () => {
   const { client } = makeClient(() => {
     throw new TypeError('failed to fetch');

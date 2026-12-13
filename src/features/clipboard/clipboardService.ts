@@ -13,6 +13,7 @@ import {
 } from '../../api/clipboardApi';
 import type { ClipboardSnapshot } from '../../api/clipboardApi';
 import { ApiError } from '../../api/errors';
+import { canReadBrowserText, copyBrowserText } from '../../platform/browserClipboard';
 import { isTauriHost } from '../../platform/runtime';
 import { tauri } from '../../platform/tauri';
 import {
@@ -32,7 +33,7 @@ import type {
 } from './types';
 
 export interface ClipboardApiPort {
-  get(token: string): Promise<ClipboardSnapshot>;
+  get(token: string, signal?: AbortSignal): Promise<ClipboardSnapshot>;
   setText(token: string, text: string): Promise<ClipboardSnapshot>;
   clear(token: string): Promise<ClipboardSnapshot>;
   setEnabled(token: string, enabled: boolean): Promise<ClipboardSnapshot>;
@@ -58,6 +59,9 @@ export const tauriClipboardPlatform: ClipboardPlatformPort = {
 /** Map any failure to a user message plus whether stale text must be dropped. */
 export function mapClipboardFailure(error: unknown): { message: string; dropsText: boolean } {
   if (error instanceof ApiError) {
+    if (error.kind === 'timeout' || error.kind === 'network') {
+      return { message: error.kind === 'timeout' ? '主机响应超时' : '暂时无法连接主机', dropsText: false };
+    }
     const status = error.status ?? 0;
     return {
       message: clipboardErrorText(status, error.code),
@@ -90,18 +94,12 @@ export function validateOutgoingText(text: string): { ok: true } | { ok: false; 
   return { ok: true };
 }
 
-/** Desktop default: enable once per accepted session unless the user disables it. */
-export function shouldAutoEnable(options: {
-  desktop: boolean;
-  canToggle: boolean;
-  paused: boolean;
-  snapshot: ClipboardSnapshot | null;
-  alreadyTried: boolean;
-}): boolean {
-  const { desktop, canToggle, paused, snapshot, alreadyTried } = options;
-  if (!desktop || !canToggle || paused || alreadyTried) return false;
-  if (!snapshot) return false;
-  return !snapshot.enabled;
+/** Match native textarea paste: only replace the selected range, not the full draft. */
+export function insertClipboardText(draft: string, start: number, end: number, incoming: string) {
+  const pasted = incoming.replace(/\r\n?/g, '\n');
+  const text = draft.slice(0, start) + pasted + draft.slice(end);
+  if (isClipboardTextTooLarge(text)) return null;
+  return { text, caret: start + pasted.length };
 }
 
 export function canToggleFromThisDevice(hostname: string): boolean {
@@ -110,14 +108,16 @@ export function canToggleFromThisDevice(hostname: string): boolean {
 }
 
 export interface ClipboardService {
-  load(token: string): Promise<ClipboardResult<ClipboardSnapshot>>;
+  load(token: string, signal?: AbortSignal): Promise<ClipboardResult<ClipboardSnapshot>>;
   sendText(token: string, text: string): Promise<ClipboardResult<ClipboardSnapshot>>;
   setEnabled(token: string, enabled: boolean): Promise<ClipboardResult<ClipboardSnapshot>>;
   clear(token: string): Promise<ClipboardResult<ClipboardSnapshot>>;
+  systemTextHash(): Promise<string | null>;
   pullSystemText(options: {
     token: string;
     hubHash: string;
     lastSystemHash: string;
+    isCurrent?: () => boolean;
   }): Promise<SystemPullResult>;
   writeHubText(options: {
     desktop: boolean;
@@ -131,27 +131,30 @@ export interface ClipboardService {
   maxBytes: number;
 }
 
-function browserClipboardAvailable(): boolean {
-  return typeof navigator !== 'undefined' && Boolean(navigator.clipboard);
-}
-
 export function createClipboardService(
   api: ClipboardApiPort = httpClipboardApi,
   platform: ClipboardPlatformPort = tauriClipboardPlatform,
 ): ClipboardService {
-  async function guard<T>(run: () => Promise<T>): Promise<ClipboardResult<T>> {
+  async function guard(run: () => Promise<ClipboardSnapshot>): Promise<ClipboardResult<ClipboardSnapshot>> {
     try {
-      return { ok: true, value: await run() };
+      const value = await run();
+      if (typeof value?.enabled !== 'boolean' || !Number.isSafeInteger(value.revision)
+        || (value.text !== null && typeof value.text !== 'string')
+        || (value.hash !== null && typeof value.hash !== 'string')) {
+        throw ApiError.invalidJson();
+      }
+      return { ok: true, value };
     } catch (error) {
       const failure = mapClipboardFailure(error);
-      return { ok: false, message: failure.message, dropsText: failure.dropsText };
+      const needsRefresh = error instanceof ApiError && ['timeout', 'network', 'invalid-json'].includes(error.kind);
+      return { ok: false, ...failure, needsRefresh };
     }
   }
 
   return {
     maxBytes: CLIPBOARD_MAX_BYTES,
 
-    load: (token) => guard(() => api.get(token)),
+    load: (token, signal) => guard(() => api.get(token, signal)),
 
     sendText: (token, text) => {
       const validation = validateOutgoingText(text);
@@ -165,14 +168,24 @@ export function createClipboardService(
 
     clear: (token) => guard(() => api.clear(token)),
 
-    async pullSystemText({ token, hubHash, lastSystemHash }): Promise<SystemPullResult> {
+    async systemTextHash() {
+      try {
+        const value = await platform.readSystemText();
+        return value && !isClipboardTextTooLarge(value) ? await hashClipboardText(value) : '';
+      } catch {
+        // A busy clipboard must not prevent an explicit send or clear.
+        return null;
+      }
+    },
+
+    async pullSystemText({ token, hubHash, lastSystemHash, isCurrent }): Promise<SystemPullResult> {
       let value: string | null;
       try {
         value = await platform.readSystemText();
       } catch (error) {
         return { kind: 'failed', message: `读取系统剪贴板失败：${String(error)}`, dropsText: false };
       }
-      if (!value) return { kind: 'skipped' };
+      if (!value) return { kind: 'skipped', systemHash: '' };
       if (isClipboardTextTooLarge(value)) {
         return {
           kind: 'failed',
@@ -181,13 +194,14 @@ export function createClipboardService(
         };
       }
       const hash = await hashClipboardText(value);
+      if (isCurrent && !isCurrent()) return { kind: 'skipped' };
       if (!shouldPushSystemClipboard({
         bytes: clipboardByteLength(value),
         hash,
         hubHash,
         lastSystemHash,
       })) {
-        return { kind: 'skipped' };
+        return { kind: 'skipped', systemHash: hash };
       }
       const result = await guard(() => api.setText(token, value as string));
       if (!result.ok) {
@@ -218,42 +232,31 @@ export function createClipboardService(
     },
 
     async readClipboardText(desktop): Promise<ClipboardResult<string>> {
-      if (desktop) {
-        let value: string | null;
-        try {
-          value = await platform.readSystemText();
-        } catch (error) {
-          return { ok: false, message: String(error), dropsText: false };
-        }
-        if (value == null) return { ok: false, message: '系统剪贴板没有文本', dropsText: false };
-        return { ok: true, value };
-      }
-      if (!browserClipboardAvailable()) {
-        return { ok: false, message: '当前浏览器不允许读取剪贴板', dropsText: false };
-      }
+      let value: string | null;
       try {
-        const value = await navigator.clipboard.readText();
-        if (!value) return { ok: false, message: '浏览器剪贴板为空', dropsText: false };
-        return { ok: true, value };
+        if (desktop) value = await platform.readSystemText();
+        else if (canReadBrowserText()) value = await navigator.clipboard.readText();
+        else return { ok: false, message: '请在输入框内粘贴文字', dropsText: false };
       } catch {
-        return { ok: false, message: '无法读取剪贴板，请手动粘贴', dropsText: false };
+        return { ok: false, message: desktop ? '无法读取系统剪贴板' : '未能读取剪贴板，请在输入框内粘贴文字', dropsText: false };
       }
+      if (!value) return { ok: false, message: '剪贴板中没有可用的文字', dropsText: false };
+      const validation = validateOutgoingText(value);
+      if (!validation.ok) return { ok: false, message: validation.message, dropsText: false };
+      return { ok: true, value };
     },
 
     async copyText(desktop, text): Promise<ClipboardResult<true>> {
       try {
         if (desktop) await platform.writeSystemText(text);
-        else {
-          if (!navigator.clipboard?.writeText) {
-            return { ok: false, message: '当前浏览器不允许自动复制', dropsText: false };
-          }
-          await navigator.clipboard.writeText(text);
+        else if (!(await copyBrowserText(text))) {
+          return { ok: false, message: '请长按收到的文字或按 Ctrl+C 手动复制', dropsText: false };
         }
         return { ok: true, value: true };
       } catch {
         return {
           ok: false,
-          message: desktop ? '写入系统剪贴板失败，请手动复制' : '浏览器未允许自动复制，请长按/选择文本手动复制',
+          message: '写入剪贴板失败，请手动复制',
           dropsText: false,
         };
       }

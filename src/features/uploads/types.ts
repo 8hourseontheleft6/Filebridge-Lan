@@ -40,6 +40,7 @@ export interface UploadState {
 }
 
 export interface UploadBatch {
+  folderId?: string;
   index: number;
   count: number;
   totalBytes: number;
@@ -48,6 +49,7 @@ export interface UploadBatch {
 }
 
 export interface UploadQueue {
+  folderId?: string;
   files: File[];
   index: number;
   completedBytes: number;

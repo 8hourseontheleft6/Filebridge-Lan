@@ -67,7 +67,7 @@ export function createUploadState(
   batch?: UploadBatch,
 ): UploadState {
   return {
-    name: file.name,
+    name: file.webkitRelativePath || file.name,
     loaded: initialOffset,
     total: file.size,
     startedAt: batch?.startedAt || Date.now(),

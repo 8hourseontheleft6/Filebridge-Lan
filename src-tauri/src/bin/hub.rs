@@ -17,5 +17,9 @@ async fn main() -> anyhow::Result<()> {
         .map(PathBuf::from)
         .unwrap_or_else(|_| manifest_dir.join("../dist"));
 
+    if std::env::var("FILEBRIDGE_LAN_HUB_HOST").as_deref() == Ok("127.0.0.1") {
+        let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port))?;
+        return filebridge_lan_lib::hub::serve_with_listener(listener, port, data_dir, dist_dir).await;
+    }
     filebridge_lan_lib::hub::serve(port, data_dir, dist_dir).await
 }

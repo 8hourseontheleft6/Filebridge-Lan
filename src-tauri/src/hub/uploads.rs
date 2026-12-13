@@ -1,9 +1,40 @@
 //! Upload endpoints: streaming create and resumable chunks.
 
 use super::*;
+use folders::FolderFields;
+
+async fn publish(state: &HubState, meta: &Meta) -> ApiResult<()> {
+    let bytes = serde_json::to_vec_pretty(meta).map_err(ApiError::internal)?;
+    let mut files = state.inner.files.write().await;
+    meta.folder.check_group(meta.size, &files)?;
+    tokio::fs::write(state.meta_path(&meta.id), bytes).await.map_err(ApiError::internal)?;
+    files.insert(meta.id.clone(), meta.clone());
+    Ok(())
+}
+
+// Flattened URL query values are strings. Keep JSON metadata's count numeric.
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct FolderQuery {
+    relative_path: Option<String>,
+    folder_id: Option<String>,
+    folder_count: Option<String>,
+}
+
+impl FolderQuery {
+    fn validate(self, name: &str, size: u64) -> ApiResult<FolderFields> {
+        let folder_count = self.folder_count.map(|s| s.parse::<u16>().ok()
+            .filter(|n| n.to_string() == s).ok_or_else(|| ApiError::bad_request("文件夹信息无效"))).transpose()?;
+        let fields = FolderFields { relative_path: self.relative_path, folder_id: self.folder_id, folder_count };
+        fields.checked_path(name, size).map_err(ApiError::bad_request)?;
+        Ok(fields)
+    }
+}
 
 #[derive(Deserialize)]
 pub(super) struct UploadQuery {
+    #[serde(flatten)]
+    pub(super) folder: FolderQuery,
     pub(super) name: Option<String>,
 }
 
@@ -25,8 +56,9 @@ pub(super) async fn upload(
         .and_then(|value| value.parse::<u64>().ok())
         .unwrap_or(0);
 
+    let folder = query.folder.validate(&raw_name, total)?;
     state.emit_upload(&id, &name, 0, total, "started");
-    let outcome = store_upload(&state, &id, &name, &part, &headers, total, body).await;
+    let outcome = store_upload(&state, &id, &name, &part, &headers, total, body, folder).await;
     match &outcome {
         Ok(meta) => state.emit_upload(&id, &name, meta.size, meta.size, "completed"),
         Err(_) => state.emit_upload(&id, &name, 0, total, "failed"),
@@ -47,6 +79,7 @@ async fn store_upload(
     headers: &HeaderMap,
     total: u64,
     body: Body,
+    folder: FolderFields,
 ) -> ApiResult<Meta> {
     let mut file = BufWriter::with_capacity(
         1024 * 1024,
@@ -70,6 +103,9 @@ async fn store_upload(
         hash_nanos += hash_start.elapsed().as_nanos();
 
         received += chunk.len() as u64;
+        if folder.relative_path.is_some() && received > folders::MAX_FOLDER_BYTES {
+            return Err(ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "文件超过文件夹传输限制"));
+        }
 
         let write_start = Instant::now();
         file.write_all(&chunk).await.map_err(ApiError::internal)?;
@@ -124,25 +160,25 @@ async fn store_upload(
     let meta = Meta {
         id: id.to_string(),
         name: name.to_string(),
+        folder,
         size: received,
         sha256: format!("{:x}", hasher.finalize()),
         mime,
         created_at: now_millis(),
     };
 
-    let meta_bytes = serde_json::to_vec_pretty(&meta).map_err(ApiError::internal)?;
-    if let Err(error) = tokio::fs::write(state.meta_path(id), meta_bytes).await {
+    if let Err(error) = publish(state, &meta).await {
         let _ = tokio::fs::remove_file(&final_path).await;
-        return Err(ApiError::internal(error));
+        return Err(error);
     }
-
-    state.inner.files.write().await.insert(id.to_string(), meta.clone());
     hub_log!("[hub] 上传完成: {} ({} bytes)", meta.name, meta.size);
     Ok(meta)
 }
 
 #[derive(Deserialize)]
 pub(super) struct UploadChunkQuery {
+    #[serde(flatten)]
+    pub(super) folder: FolderQuery,
     pub(super) name: Option<String>,
     pub(super) id: Option<String>,
     pub(super) offset: Option<u64>,
@@ -194,9 +230,13 @@ pub(super) async fn upload_chunk(
         .total
         .ok_or_else(|| ApiError::bad_request("缺少 total"))?;
     let offset = query.offset.unwrap_or(0);
+    let folder = query.folder.validate(&raw_name, total)?;
     let name = sanitize_name(&raw_name);
     let part = upload_part_path(&state, &id)?;
-    let existing = tokio::fs::metadata(&part).await.map(|meta| meta.len()).unwrap_or(0);
+    if let Some(meta) = state.inner.files.read().await.get(&id) {
+        return Err(ApiError::new(StatusCode::CONFLICT, "上传已完成").with_field("offset", meta.size));
+    }
+    let existing = if offset == 0 { 0 } else { tokio::fs::metadata(&part).await.map(|meta| meta.len()).unwrap_or(0) };
     let started_at_ms = now_millis();
     state.diag_start(ChunkDiag {
         id: id.clone(),
@@ -224,9 +264,7 @@ pub(super) async fn upload_chunk(
         status_code: None,
     }).await;
 
-    if offset == 0 && existing > 0 {
-        tokio::fs::remove_file(&part).await.map_err(ApiError::internal)?;
-    } else if offset > 0 && existing != offset {
+    if offset > 0 && existing != offset {
         state.diag_finish(&id, "error", Some(409), Some(format!("offset mismatch: {existing}"))).await;
         return Err(ApiError::new(
             StatusCode::CONFLICT,
@@ -235,6 +273,7 @@ pub(super) async fn upload_chunk(
         .with_field("offset", existing));
     }
 
+    folder.match_chunk(&part, total, offset).await?;
     let mut options = OpenOptions::new();
     options
         .create(true)
@@ -301,17 +340,19 @@ pub(super) async fn upload_chunk(
     let meta = Meta {
         id: id.clone(),
         name,
+        folder,
         size: total,
         sha256,
         mime,
         created_at: now_millis(),
     };
-    let meta_bytes = serde_json::to_vec_pretty(&meta).map_err(ApiError::internal)?;
-    if let Err(error) = tokio::fs::write(state.meta_path(&id), meta_bytes).await {
-        let _ = tokio::fs::remove_file(&final_path).await;
-        return Err(ApiError::internal(error));
+    if meta.folder.folder_id.is_some() {
+        let _ = tokio::fs::remove_file(part.with_extension("part.folder")).await;
     }
-    state.inner.files.write().await.insert(id.clone(), meta.clone());
+    if let Err(error) = publish(&state, &meta).await {
+        let _ = tokio::fs::remove_file(&final_path).await;
+        return Err(error);
+    }
     state.diag_finish(&id, "ended", Some(201), None).await;
     state.emit_upload(&id, &meta.name, total, total, "completed");
     hub_log!("[hub] 分块上传完成: {} ({} bytes)", meta.name, total);
@@ -353,6 +394,7 @@ pub(super) async fn cancel_upload_chunk(
     AxumPath(id): AxumPath<String>,
 ) -> ApiResult<StatusCode> {
     let part = upload_part_path(&state, &id)?;
+    let _ = tokio::fs::remove_file(part.with_extension("part.folder")).await;
     let _ = tokio::fs::remove_file(part).await;
     Ok(StatusCode::NO_CONTENT)
 }

@@ -49,6 +49,7 @@ export interface FilesController {
   /** Load with a token that is being committed (manual pairing pre-check). */
   probeWithToken(token: string): Promise<FilesRefreshResult>;
   toggleSelected(id: string): void;
+  toggleFolder(id: string): void;
   selectAll(): void;
   toggleAll(): void;
   clearSelection(): void;
@@ -102,6 +103,19 @@ export function useFilesController({
     setState((prev) => toggleSelectionState(prev, id));
   }, []);
 
+  const toggleFolder = useCallback((id: string) => {
+    setState(prev => {
+      const members = prev.files.filter(file => file.folderId === id);
+      const selectedIds = new Set(prev.selectedIds);
+      const clear = members.every(file => selectedIds.has(file.id));
+      for (const file of members) {
+        if (clear) selectedIds.delete(file.id);
+        else selectedIds.add(file.id);
+      }
+      return { ...prev, selectedIds };
+    });
+  }, []);
+
   const selectAll = useCallback(() => {
     setState((prev) => selectAllFiles(prev));
   }, []);
@@ -151,6 +165,7 @@ export function useFilesController({
     refresh,
     probeWithToken,
     toggleSelected,
+    toggleFolder,
     selectAll,
     toggleAll,
     clearSelection,

@@ -51,6 +51,8 @@ macro_rules! hub_log {
 pub struct Meta {
     pub id: String,
     pub name: String,
+    #[serde(flatten)]
+    pub folder: folders::FolderFields,
     pub size: u64,
     pub sha256: String,
     pub mime: String,
@@ -88,6 +90,7 @@ struct HubInner {
     events: broadcast::Sender<UploadEvent>,
     session_code: RwLock<String>,
     tokens: RwLock<Vec<TokenEntry>>,
+    inboxes: Mutex<HashMap<String, inbox::Inbox>>,
     pair_failures: Mutex<HashMap<IpAddr, (u32, Instant)>>,
     pair_global: Mutex<(u32, Instant)>,
     connect_requests: Mutex<HashMap<String, ConnectRequest>>,
@@ -223,6 +226,8 @@ type ApiResult<T> = Result<T, ApiError>;
 
 #[derive(Serialize)]
 struct Info {
+    #[serde(rename = "folderTransfer")]
+    folder_transfer: bool,
     name: &'static str,
     version: &'static str,
     port: u16,
@@ -370,6 +375,7 @@ pub async fn new(port: u16, data_dir: PathBuf, dist_dir: PathBuf) -> std::io::Re
             events,
             session_code: RwLock::new(generate_session_code()),
             tokens: RwLock::new(Vec::new()),
+            inboxes: Mutex::new(HashMap::new()),
             pair_failures: Mutex::new(HashMap::new()),
             pair_global: Mutex::new((0, Instant::now())),
             connect_requests: Mutex::new(HashMap::new()),
@@ -420,6 +426,8 @@ mod clipboard;
 mod connect;
 mod events;
 mod files;
+mod folders;
+mod inbox;
 mod file_batch;
 pub(crate) use file_batch::parse_ids as parse_batch_ids;
 mod uploads;
@@ -464,6 +472,10 @@ pub fn router(state: HubState) -> Router {
         .route("/session", get(get_session))
         .route("/session/rotate", post(rotate_session))
         .route("/pair", post(pair))
+        .route("/inbox/poll", post(inbox::poll))
+        .route("/inbox/recipients", get(inbox::recipients))
+        .route("/inbox/offers", post(inbox::send).layer(axum::extract::DefaultBodyLimit::max(8192)))
+        .route("/inbox/offers/{id}", axum::routing::delete(inbox::dismiss))
         .route("/connect/requests", get(list_connect_requests).post(create_connect_request))
         .route("/connect/requests/{id}", get(connect_request_status))
         .route("/connect/requests/{id}/decision", post(decide_connect_request))
@@ -523,6 +535,7 @@ async fn get_info(State(state): State<HubState>) -> Json<Info> {
     let ips = state.inner.local_ips.clone();
 
     Json(Info {
+        folder_transfer: true,
         name: "Filebridge-Lan Hub",
         version: HUB_VERSION,
         port: state.inner.port,
@@ -813,6 +826,7 @@ mod tests {
             State(state.clone()),
             ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 0))),
             Query(UploadChunkQuery {
+                folder: Default::default(),
                 name: Some(name.clone()),
                 id: Some(id.clone()),
                 offset: Some(0),
@@ -831,6 +845,7 @@ mod tests {
             State(state.clone()),
             ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 0))),
             Query(UploadChunkQuery {
+                folder: Default::default(),
                 name: Some(name.clone()),
                 id: Some(id.clone()),
                 offset: Some(2 * 1024 * 1024),
@@ -851,6 +866,7 @@ mod tests {
             State(state.clone()),
             ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 0))),
             Query(UploadChunkQuery {
+                folder: Default::default(),
                 name: Some(name.clone()),
                 id: Some(id.clone()),
                 offset: Some(confirmed - 1),
@@ -866,6 +882,7 @@ mod tests {
             State(state.clone()),
             ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 0))),
             Query(UploadChunkQuery {
+                folder: Default::default(),
                 name: Some(name.clone()),
                 id: Some(id.clone()),
                 offset: Some(confirmed),

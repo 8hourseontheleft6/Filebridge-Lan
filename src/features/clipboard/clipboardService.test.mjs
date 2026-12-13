@@ -6,7 +6,7 @@ import {
   canToggleFromThisDevice,
   createClipboardService,
   mapClipboardFailure,
-  shouldAutoEnable,
+  insertClipboardText,
   validateOutgoingText,
 } from './clipboardService.ts';
 
@@ -90,6 +90,26 @@ test('mapClipboardFailure maps status codes and marks 401/403 as dropping text',
   assert.match(hostOnly.message, /电脑端/);
 });
 
+test('missing or malformed snapshots need a fresh read, never a successful send', async () => {
+  for (const invalid of [null, {}, { ...SNAPSHOT, text: 7 }, { ...SNAPSHOT, revision: null }]) {
+    const { api } = fakeApi({ setText: async () => invalid });
+    const result = await createClipboardService(api, fakePlatform().platform).sendText('t', 'draft');
+    assert.equal(result.ok, false);
+    assert.equal(result.needsRefresh, true);
+    assert.equal(result.dropsText, false);
+  }
+});
+
+test('a lost mutation reply requests reconciliation, not another submission', async () => {
+  for (const failure of [ApiError.timeout(100), ApiError.network(new Error('offline'))]) {
+    const { api } = fakeApi({ clear: async () => { throw failure; } });
+    const result = await createClipboardService(api, fakePlatform().platform).clear('t');
+    assert.equal(result.ok, false);
+    assert.equal(result.needsRefresh, true);
+    assert.equal(result.dropsText, false);
+  }
+});
+
 test('system pull pushes only new text and returns the snapshot', async () => {
   const { api, calls } = fakeApi();
   const { platform } = fakePlatform({ readSystemText: async () => 'fresh text' });
@@ -107,9 +127,22 @@ test('system pull de-duplicates against Hub hash and last system hash (echo loop
 
   const vsHub = await service.pullSystemText({ token: 't', hubHash: hash, lastSystemHash: '' });
   assert.equal(vsHub.kind, 'skipped');
+  assert.equal(vsHub.systemHash, hash, 'remember a match even if the Hub is later cleared');
 
   const vsSystem = await service.pullSystemText({ token: 't', hubHash: '', lastSystemHash: hash });
   assert.equal(vsSystem.kind, 'skipped');
+});
+
+test('manual action baseline is a local hash only and tolerates an unavailable clipboard', async () => {
+  const { api, calls } = fakeApi();
+  const { platform } = fakePlatform();
+  const service = createClipboardService(api, platform);
+  assert.equal(await service.systemTextHash(), await service.hash('system text'));
+  platform.readSystemText = async () => null;
+  assert.equal(await service.systemTextHash(), '');
+  platform.readSystemText = async () => { throw Error('busy'); };
+  assert.equal(await service.systemTextHash(), null);
+  assert.deepEqual(calls, []);
 });
 
 test('oversized system clipboard text is rejected locally', async () => {
@@ -195,26 +228,76 @@ test('toggle and clear go through the API and surface mapped errors', async () =
   assert.equal(failed.ok ? false : failed.dropsText, true);
 });
 
-test('auto-enable happens once per accepted session and respects the gate', () => {
-  assert.equal(shouldAutoEnable({
-    desktop: true, canToggle: true, paused: false, snapshot: { ...SNAPSHOT, enabled: false }, alreadyTried: false,
-  }), true);
-  assert.equal(shouldAutoEnable({
-    desktop: true, canToggle: true, paused: false, snapshot: { ...SNAPSHOT, enabled: false }, alreadyTried: true,
-  }), false);
-  assert.equal(shouldAutoEnable({
-    desktop: true, canToggle: true, paused: true, snapshot: { ...SNAPSHOT, enabled: false }, alreadyTried: false,
-  }), false);
-  assert.equal(shouldAutoEnable({
-    desktop: false, canToggle: false, paused: false, snapshot: { ...SNAPSHOT, enabled: false }, alreadyTried: false,
-  }), false);
-  assert.equal(shouldAutoEnable({
-    desktop: true, canToggle: true, paused: false, snapshot: { ...SNAPSHOT, enabled: true }, alreadyTried: false,
-  }), false);
+test('paste respects the caret, selection, textarea line endings and combined byte limit', () => {
+  assert.deepEqual(insertClipboardText('前后', 1, 1, '🚀\r\n'), { text: '前🚀\n后', caret: 4 });
+  assert.deepEqual(insertClipboardText('前🚀后', 1, 3, '替换'), { text: '前替换后', caret: 3 });
+  const limit = 'x'.repeat(262144);
+  assert.equal(insertClipboardText(limit, 0, 2, '中'), null);
+  assert.equal(insertClipboardText(limit, 0, 3, '中').caret, 1);
+});
+
+test('a pending native read cannot publish after sync was paused', async () => {
+  const { api, calls } = fakeApi();
+  const service = createClipboardService(api, fakePlatform().platform);
+  let active = true;
+  const pending = service.pullSystemText({ token: 't', hubHash: '', lastSystemHash: '', isCurrent: () => active });
+  active = false;
+  assert.equal((await pending).kind, 'skipped');
+  assert.deepEqual(calls, []);
 });
 
 test('only the host may toggle sync', () => {
   // Node has no window/Tauri shell: a LAN browser host name must not allow it.
   assert.equal(canToggleFromThisDevice('192.168.2.53'), false);
   assert.equal(canToggleFromThisDevice('localhost'), true);
+});
+
+function mockClipboard(t, value) {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: value } });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'navigator', original);
+    else delete globalThis.navigator;
+  });
+}
+
+test('browser reads stay local and copying preserves plain text', async (t) => {
+  const { api, calls } = fakeApi();
+  const native = fakePlatform();
+  const service = createClipboardService(api, native.platform);
+  const text = ' 第一行\n<第二行> 🚀 ';
+  const writes = [];
+  mockClipboard(t, { readText: async () => text, writeText: async (value) => writes.push(value) });
+  assert.deepEqual(await service.readClipboardText(false), { ok: true, value: text });
+  assert.deepEqual(writes, []);
+  assert.equal((await service.copyText(false, text)).ok, true);
+  assert.deepEqual(writes, [text]);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(native.calls, []);
+});
+
+test('empty, oversized or denied reads do not replace a draft with a usable result', async (t) => {
+  const { api, calls } = fakeApi();
+  const service = createClipboardService(api, fakePlatform().platform);
+  const clipboard = { readText: async () => '' };
+  mockClipboard(t, clipboard);
+  assert.match((await service.readClipboardText(false)).message, /没有可用/);
+  clipboard.readText = async () => '🚀'.repeat(65537);
+  assert.match((await service.readClipboardText(false)).message, /256 KiB/);
+  clipboard.readText = async () => { throw new DOMException('Denied', 'NotAllowedError'); };
+  assert.match((await service.readClipboardText(false)).message, /粘贴/);
+  assert.deepEqual(calls, []);
+});
+
+test('browser read/write support is independent and native commands remain separate', async (t) => {
+  const native = fakePlatform();
+  const service = createClipboardService(fakeApi().api, native.platform);
+  const clipboard = { writeText: async () => { throw new DOMException('Denied', 'NotAllowedError'); } };
+  mockClipboard(t, clipboard);
+  assert.match((await service.readClipboardText(false)).message, /粘贴/);
+  assert.equal((await service.copyText(false, 'text')).ok, false);
+  assert.deepEqual(native.calls, []);
+  assert.equal((await service.readClipboardText(true)).value, 'system text');
+  assert.equal((await service.copyText(true, 'local')).ok, true);
+  assert.deepEqual(native.calls, [['readSystemText'], ['writeSystemText', 'local']]);
 });

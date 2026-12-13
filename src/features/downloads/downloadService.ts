@@ -33,9 +33,9 @@ export function batchSavedToast(completed: number, total: number): DownloadToast
   return { text: `已保存 ${completed}/${total} 个文件`, kind: 'success' };
 }
 
-export function browserBatchToast(count: number): DownloadToast {
+export function browserBatchToast(count: number, zip = count > 1): DownloadToast {
   return {
-    text: count > 1 ? `已请求下载 ZIP（${count} 个文件），请查看浏览器下载列表` : '下载请求已发出，请查看浏览器下载列表',
+    text: zip ? `已请求下载 ZIP（${count} 个文件），请查看浏览器下载列表` : '下载请求已发出，请查看浏览器下载列表',
     kind: 'info',
   };
 }

@@ -17,8 +17,8 @@ export interface ClipboardSnapshot {
 }
 
 /** Current clipboard snapshot for the approved session. */
-export async function getClipboard(token: string): Promise<ClipboardSnapshot> {
-  return http.get<ClipboardSnapshot>('/api/clipboard', { token });
+export async function getClipboard(token: string, signal?: AbortSignal): Promise<ClipboardSnapshot> {
+  return http.get<ClipboardSnapshot>('/api/clipboard', { token, signal });
 }
 
 /** Publish text to the current connection (source is server-derived). */

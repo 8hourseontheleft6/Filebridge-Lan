@@ -326,6 +326,85 @@ input {
   width: 100%;
 }
 
+.inbox-panel {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 14px 18px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.inbox-panel-head,
+.inbox-offer,
+.inbox-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  min-width: 0;
+}
+
+.inbox-offer {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.inbox-copy {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.inbox-copy h2,
+.inbox-copy > strong {
+  font-size: .96rem;
+  line-height: 1.35;
+}
+
+.inbox-copy p,
+.inbox-response {
+  color: var(--text-dim);
+  font-size: .82rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.inbox-copy p {
+  margin-top: 3px;
+}
+
+.inbox-copy .inbox-file-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.inbox-offer > .inbox-response {
+  flex-basis: 100%;
+}
+
+.inbox-actions select {
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.inbox-actions select:focus-visible {
+  outline: 2px solid var(--primary-strong);
+  outline-offset: 2px;
+}
+
+@media (max-width: 860px), (pointer: coarse) {
+  .inbox-actions :is(.btn, select) { min-height: 44px; }
+}
+
 .dashboard-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -462,13 +541,93 @@ input {
   max-inline-size: 100%;
 }
 
-/* In a narrow card, prioritize the three selection controls over refresh. */
+.folder-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 2px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.folder-group-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 4px 6px;
+  font: inherit;
+  font-size: 0.8rem;
+  text-align: start;
+  color: var(--text-dim);
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+  cursor: pointer;
+}
+
+.folder-group-toggle > svg { flex: none; }
+.folder-group-chevron {
+  transform: rotate(-90deg);
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.folder-group-toggle[aria-expanded="true"] .folder-group-chevron { transform: rotate(0deg); }
+
+.folder-group strong, .folder-summary strong {
+  display: block;
+  min-width: 0;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folder-group-toggle strong {
+  flex: 1 1 auto;
+}
+.folder-group-meta {
+  flex: none;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+.folder-group-select {
+  min-height: 32px;
+  padding: 5px 9px;
+  white-space: nowrap;
+}
+.folder-group-toggle:hover { background: var(--surface-soft); }
+.folder-group-toggle:focus-visible { outline: 2px solid var(--primary-strong); outline-offset: -2px; }
+.folder-member { padding-left: 14px; }
+.folder-member[hidden] { display: none; }
+.file-status.folder-parent { white-space: normal; overflow-wrap: anywhere; }
+
+@media (max-width: 860px), (pointer: coarse) {
+  .folder-group-toggle, .folder-group-select { min-height: 44px; }
+}
+
+@container (max-width: 420px) {
+  .folder-group-meta { display: none; }
+  .folder-group-select { padding-inline: 8px; }
+}
+
+/* Keep selection and upload actions aligned with the heading on small screens. */
 .files-card {
   container-type: inline-size;
 }
 
+@container (max-width: 332px) {
+  .files-card-head.has-folder-picker .files-refresh {
+    display: none;
+  }
+}
+
 @container (max-width: 290px) {
-  .files-card-head.is-selecting .files-refresh {
+  .files-card-head.is-selecting .files-refresh,
+  .files-card-head.has-folder-picker:has(.files-open-directory) .files-select-all {
     display: none;
   }
 }
@@ -3010,22 +3169,32 @@ input {
 }
 
 .clipboard-latest {
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
   background: var(--surface-soft);
-  padding: 10px 12px;
+  padding: 12px;
 }
 
 .clipboard-meta {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 7px;
+  gap: 4px 10px;
+  margin-bottom: 9px;
   color: var(--text-dim);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.clipboard-meta strong {
+  color: var(--text);
 }
 
 .clipboard-text {
+  flex: 1;
+  -webkit-user-select: text;
+  user-select: text;
   max-height: 170px;
   min-height: 58px;
   margin: 0;
@@ -3047,18 +3216,22 @@ input {
 
 .clipboard-compose {
   display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   margin-top: 14px;
 }
 
 .clipboard-input {
   width: 100%;
+  min-width: 0;
   min-height: 76px;
   resize: vertical;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--border-strong);
   border-radius: 8px;
   padding: 9px 10px;
-  background: #fff;
+  background: var(--surface);
+  caret-color: var(--primary-strong);
   color: var(--text);
   font: inherit;
   font-size: 0.82rem;
@@ -3074,13 +3247,33 @@ input {
 .clipboard-compose-actions {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.clipboard-compose-actions .clipboard-size {
+  margin: 0 auto 0 0;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.clipboard-input::placeholder {
+  color: var(--text-dim);
+  opacity: 1;
+}
+
+.clipboard-input[aria-invalid=true] {
+  border-color: var(--danger);
+}
+
+.clipboard-input[aria-invalid=true] + .hint {
+  color: var(--danger);
 }
 
 .clipboard-notice {
   margin-top: 10px;
-  color: var(--success);
+  color: var(--ok);
   font-size: 0.76rem;
 }
 
@@ -3157,6 +3350,7 @@ input {
 
   .clipboard-card .clipboard-latest {
     grid-column: 1;
+    align-self: stretch;
   }
 
   .clipboard-card .clipboard-compose {
@@ -3818,6 +4012,7 @@ input {
 
 @media (prefers-reduced-motion: reduce) {
   .reveal,
+  .folder-group-chevron,
   .disclosure,
   .disclosure > .disclosure-inner,
   .pairing-chevron,
@@ -4282,7 +4477,7 @@ input {
   }
 }
 
-/* Clipboard: the enable/disable toggle moves next to the status; the rest are text actions. */
+/* Clipboard: status and draft controls. */
 .clipboard-head-status {
   display: inline-flex;
   align-items: center;
@@ -4290,27 +4485,9 @@ input {
   flex: 0 0 auto;
 }
 
-.clipboard-default-note {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0 0 12px;
-  padding: 7px 10px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface-soft);
-  color: var(--text-dim);
-  font-size: 0.74rem;
-  line-height: 1.5;
-}
-
-.clipboard-default-note svg {
-  flex: 0 0 auto;
-  color: var(--primary);
-}
-
 .clipboard-compose-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
@@ -4351,24 +4528,37 @@ input {
   }
 }
 
-/* Clipboard: quiet row for read/clear/disable so they never outweigh copy/send. */
+/* Clipboard: keep secondary actions separate from copy and send. */
 .clipboard-quiet-actions {
+  grid-column: 1 / -1;
   display: flex;
+  justify-content: space-between;
+  align-items: center;
   flex-wrap: wrap;
   gap: 7px;
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
 }
 
-.clipboard-quiet-actions .btn {
-  color: var(--text-dim);
+.clipboard-quiet-actions .hint {
+  flex: 1 1 140px;
+  margin: 0;
+}
+
+@media (max-width: 899px) {
+  .clipboard-quiet-actions { margin-top: 14px; }
+}
+
+.clipboard-compose .hint:empty {
+  display: none;
 }
 
 @media (max-width: 860px), (pointer: coarse) {
-  .clipboard-quiet-actions .btn,
-  .clipboard-actions .btn,
-  .clipboard-compose-actions .btn {
+  .clipboard-input {
+    font-size: 16px;
+  }
+
+  .clipboard-card .btn {
     min-height: 44px;
   }
 }

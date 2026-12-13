@@ -151,6 +151,7 @@ export function handleSessionRotate(req, res) {
   }
   state.sessionCode = newSessionCode();
   state.tokens.clear();
+  state.inboxes.clear();
   sendJson(res, 200, { code: state.sessionCode });
 }
 

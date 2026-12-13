@@ -8,6 +8,7 @@ import { useSessionController } from '../features/session/useSessionController';
 import { useFilesController } from '../features/files/useFilesController';
 import type { HubFile } from '../features/files/types';
 import { useUploadController } from '../features/uploads/useUploadController';
+import { folderManifest } from '../features/uploads/folderService';
 import { useDownloadController } from '../features/downloads/useDownloadController';
 import type { ActiveDownload } from '../features/downloads/types';
 import { useHubConnection } from '../features/connection/useHubConnection';
@@ -16,6 +17,7 @@ import { JoinQr } from '../components/JoinQr';
 import { InfoTip } from '../components/InfoTip';
 import { Icon } from '../components/Icon';
 import { FileListCard } from '../components/FileListCard';
+import { BrowserInbox, InboxSender } from '../components/BrowserInbox';
 import { TransferProgress } from '../components/TransferProgress';
 import { PairingDetails } from '../components/PairingDetails';
 import { confirmedPercent, shouldShowLiveUpload } from '../lib/uploadOffsets';
@@ -114,6 +116,7 @@ export function HttpTransfer({ lanService = null, networkBlocked = false }: Http
   setOnlineRef.current = setOnline;
 
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const folderEnabled = info?.folderTransfer === true && 'webkitdirectory' in HTMLInputElement.prototype;
   const needsPicker = needsSequentialFilePicker();
 
   useEffect(() => {
@@ -291,8 +294,27 @@ export function HttpTransfer({ lanService = null, networkBlocked = false }: Http
         : '主机服务不可用，主机可能已切换到公用网络或关闭了应用');
       return;
     }
+    if (upload?.status === 'uploading' || upload?.status === 'retrying') {
+      setError('请等当前上传结束后再添加文件');
+      return;
+    }
+    if (!folderEnabled && selected.some(file => file.webkitRelativePath)) {
+      setError('主机不支持文件夹传输，请更新主机后重试');
+      return;
+    }
     await startUpload(selected);
-  }, [desktop, online, startUpload]);
+  }, [desktop, online, startUpload, upload?.status, folderEnabled]);
+
+  const selectFolder = useCallback((files: File[]) => {
+    if (online === false || !folderEnabled || pendingFiles.length) return;
+    try {
+      folderManifest(files);
+      setError('');
+      setPendingFiles(files);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    }
+  }, [folderEnabled, online, pendingFiles.length]);
 
   const selectFiles = useCallback((fileList: FileList | File[]) => {
     const selected = Array.from(fileList);
@@ -405,6 +427,14 @@ export function HttpTransfer({ lanService = null, networkBlocked = false }: Http
       if (!hasFiles(event)) return;
       event.preventDefault();
       if (online === false) return;
+      if (Array.from(event.dataTransfer?.items ?? []).some(item => item.webkitGetAsEntry?.()?.isDirectory)) {
+        setError(folderEnabled ? '请用文件列表上方的“上传文件夹”按钮选择目录' : '当前环境不支持文件夹上传，请选择单个文件');
+        return;
+      }
+      if (pendingFiles.length) {
+        setError('请先上传或清空待上传的文件');
+        return;
+      }
       const dropped = event.dataTransfer?.files;
       if (dropped && dropped.length > 0) void handleFiles(dropped);
     };
@@ -425,7 +455,7 @@ export function HttpTransfer({ lanService = null, networkBlocked = false }: Http
       window.removeEventListener('drop', onDrop);
       window.removeEventListener('dragend', onDragEnd);
     };
-  }, [handleFiles, online]);
+  }, [folderEnabled, handleFiles, online, pendingFiles.length]);
 
   const phoneBase = resolvePhoneBase(info);
   const phoneUrl = phoneBase && sessionCode
@@ -763,6 +793,12 @@ export function HttpTransfer({ lanService = null, networkBlocked = false }: Http
           </button>
         </div>
       )}
+      {online === true && token && !publicPaused && desktop && files.some((file) => selectedIds.has(file.id)) && (
+        <InboxSender key={token} token={token} fileIds={files.filter((file) => selectedIds.has(file.id)).map((file) => file.id)} />
+      )}
+      {online === true && token && !desktop && window.parent === window && (
+        <BrowserInbox key={token} token={token} download={(targets) => void saveSelectedAction(targets)} />
+      )}
       <div className="dashboard-grid">
 
         <FileListCard
@@ -782,6 +818,10 @@ export function HttpTransfer({ lanService = null, networkBlocked = false }: Http
           batchDeleting={batchDeleting}
           savedPaths={savedPaths}
           onSelectFiles={selectFiles}
+          folderEnabled={folderEnabled}
+          uploading={upload?.status === 'uploading' || upload?.status === 'retrying'}
+          onSelectFolder={selectFolder}
+          onToggleFolder={filesState.toggleFolder}
           onUploadPending={uploadPending}
           onClearPending={() => setPendingFiles([])}
           onSaveSelected={saveSelected}
@@ -893,6 +933,7 @@ export function HttpTransfer({ lanService = null, networkBlocked = false }: Http
         />
 
         <ClipboardPanel
+          key={token}
           token={token}
           desktop={desktop}
           online={online}

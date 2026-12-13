@@ -96,12 +96,12 @@ async function startHub(kind) {
   const env = {
     ...process.env,
     FILEBRIDGE_LAN_HUB_PORT: String(port),
+    FILEBRIDGE_LAN_HUB_HOST: '127.0.0.1',
     FILEBRIDGE_LAN_HUB_DATA: dataDir,
     FILEBRIDGE_CONNECT_TTL_MS: String(CONNECT_TTL_MS),
   };
   let child;
   if (kind === 'node') {
-    env.FILEBRIDGE_LAN_HUB_HOST = '127.0.0.1';
     child = spawn(process.execPath, [path.join(ROOT, 'server', 'hub.mjs')], {
       env,
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -213,6 +213,7 @@ async function runContract(hub) {
   const info = await request(hub.base, '/api/info');
   expectStatus(info, 200, 'info');
   assert.equal(info.json.version, VERSION);
+  assert.equal(info.json.folderTransfer, true);
   assert.equal(info.json.port, hub.port);
   assert.equal(info.json.files, 0);
 
@@ -461,6 +462,49 @@ async function runContract(hub) {
     entries.push([entry.fileName, Buffer.concat(chunks)]);
   }
   assert.deepEqual(entries, [[uploadName, bytes], ['contract-测试 (1).bin', secondBytes]]);
+  await checkFolders(hub, auth);
+
+  // The target is a paired browser session, not a broadcast or a new file ACL.
+  const phoneToken = await pair(hub);
+  const phone = { Authorization: `Bearer ${phoneToken}` };
+  const other = { Authorization: `Bearer ${await pair(hub)}` };
+  const poll = (headers) => request(hub.base, '/api/inbox/poll', { method: 'POST', headers });
+  expectStatus(await poll({}), 401, 'inbox requires authorization');
+  expectStatus(await request(hub.base, `/api/inbox/poll?token=${phoneToken}`, { method: 'POST' }), 401, 'inbox rejects query token');
+  const phoneInbox = await poll(phone);
+  expectStatus(phoneInbox, 200, 'register phone inbox');
+  assert.equal(phoneInbox.headers['cache-control'], 'no-store');
+  const otherInbox = await poll(other);
+  expectStatus(otherInbox, 200, 'register another browser inbox');
+  assert.notEqual(phoneInbox.json.label, otherInbox.json.label);
+  const recipients = await request(hub.base, '/api/inbox/recipients', { headers: auth });
+  expectStatus(recipients, 200, 'list browsers on host');
+  assert.equal(recipients.json.length, 2);
+  assert.ok(recipients.json.every((item) => Object.keys(item).sort().join(',') === 'id,label'));
+  const { id: recipientId } = recipients.json.find((item) => item.label === phoneInbox.json.label);
+  const offer = (fileIds, recipient = recipientId) => jsonRequest(hub.base, '/api/inbox/offers', {
+    headers: auth, body: { recipientId: recipient, fileIds },
+  });
+  expectStatus(await offer([uploadId, uploadId]), 400, 'duplicate offer IDs');
+  expectStatus(await offer(['../invalid']), 400, 'offer accepts only file IDs');
+  expectStatus(await offer([crypto.randomUUID()]), 404, 'missing offer file');
+  expectStatus(await offer([uploadId], crypto.randomUUID()), 404, 'unknown recipient');
+  const sent = await offer([uploadId, secondId]);
+  expectStatus(sent, 201, 'send batch offer');
+  assert.deepEqual((await poll(other)).json.offers, [], 'other session does not get the offer');
+  const dismiss = (headers) => request(hub.base, `/api/inbox/offers/${sent.json.id}`, { method: 'DELETE', headers });
+  expectStatus(await dismiss(other), 200, 'dismiss is opaque across sessions');
+  const received = (await poll(phone)).json.offers[0];
+  assert.equal(received.id, sent.json.id);
+  assert.equal(received.fileCount, 2);
+  assert.deepEqual(received.files.map(({ id }) => id), [uploadId, secondId]);
+  const phoneDownload = await request(hub.base, `${batchPath}&token=${encodeURIComponent(phoneToken)}`);
+  expectStatus(phoneDownload, 200, 'target can request the ordinary ZIP');
+  const single = await offer([uploadId]);
+  expectStatus(single, 201, 'send single-file offer');
+  assert.deepEqual((await poll(phone)).json.offers[1].files.map(({ id }) => id), [uploadId]);
+  for (let n = 2; n < 8; n++) expectStatus(await offer([uploadId]), 201, 'enqueue bounded offer');
+  expectStatus(await offer([uploadId]), 429, 'offer queue limit');
 
   // Corruption of the stored bytes must interrupt the response, not return a
   // valid archive of corrupted data. Change only this disposable test fixture.
@@ -469,6 +513,11 @@ async function runContract(hub) {
   await assert.rejects(request(hub.base, batchPath, { headers: auth }), 'SHA mismatch interrupts ZIP');
   await fs.promises.writeFile(secondPath, secondBytes);
   expectStatus(await request(hub.base, `/api/files/${secondId}`, { method: 'DELETE', headers: auth }), 204, 'remove second fixture');
+  const unavailable = (await poll(phone)).json.offers[0];
+  assert.equal(unavailable.fileCount, 2);
+  assert.equal(unavailable.files, null, 'removed file invalidates whole offer, not just one of its files');
+  expectStatus(await dismiss(phone), 200, 'target can dismiss offer');
+  assert.ok((await poll(phone)).json.offers.every(({ id }) => id !== sent.json.id));
 
   const removed = await request(hub.base, `/api/files/${uploadId}`, { method: 'DELETE', headers: auth });
   expectStatus(removed, 204, 'delete');
@@ -500,6 +549,88 @@ async function runContract(hub) {
   const heartbeat = await sse.waitFor('event: heartbeat', 7000);
   check(heartbeat.includes('event: heartbeat'), 'heartbeat event');
   sse.close();
+
+  expectStatus(await jsonRequest(hub.base, '/api/session/rotate', { body: {} }), 200, 'rotate pairing code');
+  expectStatus(await poll(phone), 401, 'rotation revokes inbox token');
+  const newPhone = { Authorization: `Bearer ${await pair(hub)}` };
+  assert.deepEqual((await poll(newPhone)).json.offers, [], 'new pairing does not reuse old inbox');
+}
+
+async function checkFolders(hub, headers) {
+  const folderId = crypto.randomUUID();
+  const name = '笔记 #1.txt';
+  const pathA = `作业/语文/${name}`;
+  const pathB = `作业/英语/${name}`;
+  const query = (relativePath, more = {}) => new URLSearchParams({ name, relativePath, folderId, folderCount: '2', ...more });
+  const post = (url, body = Buffer.alloc(0)) => request(hub.base, url, { method: 'POST', headers, body });
+  for (const path of ['', name, `/${name}`, `../${name}`, `a//${name}`, `a/./${name}`, `a/../${name}`,
+    `C:/${name}`, `\\\\server\\share/${name}`, `a\\b/${name}`, `a./${name}`, `aux.txt/${name}`, `COM¹/${name}`,
+    `a:b/${name}`, `a\u202e/${name}`, `a\0b/${name}`, `${'a/'.repeat(17)}${name}`, `${'a'.repeat(201)}/${name}`, '作业/other']) {
+    expectStatus(await post(`/api/upload?${query(path)}`), 400, 'invalid relative path');
+  }
+  for (const fields of [{folderId: 'bad'}, {folderCount: '101'}, {folderCount: '0'}, {folderCount: '01'}]) {
+    expectStatus(await post(`/api/upload?${query(pathA, fields)}`), 400, 'invalid folder metadata');
+  }
+  const id = crypto.randomUUID();
+  const chunk = (offset, path = pathA) => `/api/upload/chunk?${query(path, { id, total: 6, offset })}`;
+  expectStatus(await post(chunk(0), Buffer.from('abc')), 200, 'folder partial');
+  expectStatus(await post(chunk(3, `../${name}`), Buffer.from('def')), 400, 'invalid resume');
+  expectStatus(await post(chunk(3, pathB), Buffer.from('def')), 400, 'changed path on resume');
+  expectStatus(await post(`/api/upload/chunk?name=${encodeURIComponent(name)}&id=${id}&total=6&offset=3`, Buffer.from('def')), 400, 'missing folder on resume');
+  const rest = await post(chunk(3), Buffer.from('def'));
+  expectStatus(rest, 201, 'folder resume');
+  assert.equal(rest.json.file.relativePath, pathA);
+  assert.equal(rest.json.file.folderCount, 2);
+  expectStatus(await post(`/api/upload?${query(pathA)}`), 400, 'same path in one folder');
+  expectStatus(await post(`/api/upload?${query(`其他/${name}`)}`), 400, 'different root in one folder');
+  const next = await post(`/api/upload?${query(pathB)}`);
+  expectStatus(next, 201, 'empty file in sibling directory');
+  expectStatus(await post(`/api/upload?${query(`作业/其他/${name}`)}`), 400, 'folder count exceeded');
+  const repeat = await post(`/api/upload?${query(pathA, {folderId: crypto.randomUUID(), folderCount: 1})}`, Buffer.from('xyz'));
+  expectStatus(repeat, 201, 'same path in new folder');
+  const collisionFolderId = crypto.randomUUID();
+  const collisionQuery = (relativePath) => new URLSearchParams({
+    name: relativePath.split('/').at(-1), relativePath, folderId: collisionFolderId, folderCount: '2',
+  });
+  const parentFile = await post(`/api/upload?${collisionQuery('结构/说明')}`, Buffer.from('parent'));
+  expectStatus(parentFile, 201, 'file whose path is a future directory');
+  const child = await post(`/api/upload?${collisionQuery('结构/说明/正文.txt')}`, Buffer.from('child'));
+  expectStatus(child, 400, 'file and directory path collision');
+  const reverseFolderId = crypto.randomUUID();
+  const reverseQuery = (relativePath) => new URLSearchParams({
+    name: relativePath.split('/').at(-1), relativePath, folderId: reverseFolderId, folderCount: '2',
+  });
+  const nested = await post(`/api/upload?${reverseQuery('结构/说明/正文.txt')}`, Buffer.from('child'));
+  expectStatus(nested, 201, 'nested file');
+  const parent = await post(`/api/upload?${reverseQuery('结构/说明')}`, Buffer.from('parent'));
+  expectStatus(parent, 400, 'directory path collides with existing file');
+  const ids = [id, next.json.id, repeat.json.id, parentFile.json.id, nested.json.id];
+  const list = (await request(hub.base, '/api/files', { headers })).json;
+  assert.equal(list.filter(file => file.folderId === folderId).length, 2);
+  const folderArchive = await request(hub.base, `/api/files/batch?ids=${id},${next.json.id}`, { headers });
+  expectStatus(folderArchive, 200, 'named folder ZIP');
+  const encodedFolderName = /filename\*=UTF-8''([^;]+)/.exec(folderArchive.headers['content-disposition'])?.[1];
+  assert.equal(decodeURIComponent(encodedFolderName || ''), '作业.zip', 'single-folder ZIP uses the folder name');
+  const response = await request(hub.base, `/api/files/batch?ids=${ids.join(',')}`, { headers });
+  expectStatus(response, 200, 'folder ZIP');
+  assert.match(response.headers['content-disposition'], /filename="FileBridge-selected\.zip"/);
+  const zip = await yauzl.fromBufferPromise(response.raw);
+  const entries = [];
+  for await (const entry of zip.eachEntry()) {
+    const stream = await zip.openReadStreamPromise(entry);
+    const chunks = [];
+    for await (const chunk of stream) chunks.push(chunk);
+    entries.push([entry.fileName, Buffer.concat(chunks).toString()]);
+  }
+  assert.deepEqual(entries, [
+    [pathA, 'abcdef'],
+    [pathB, ''],
+    ['作业/语文/笔记 #1 (1).txt', 'xyz'],
+    ['结构/说明 (1)', 'parent'],
+    ['结构/说明/正文.txt', 'child'],
+  ]);
+  for (const fileId of ids) expectStatus(await request(hub.base, `/api/files/${fileId}`, { method: 'DELETE', headers }), 204, 'remove folder fixture');
+  console.log(`FOLDER_CONTRACT_OK ${hub.kind}`);
 }
 
 async function main() {

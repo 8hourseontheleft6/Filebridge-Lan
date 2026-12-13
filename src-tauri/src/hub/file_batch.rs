@@ -10,6 +10,31 @@ const MAX_FILES: usize = 100;
 const ZIP_NAME: &str = "FileBridge-selected.zip";
 static ACTIVE_ZIPS: Semaphore = Semaphore::const_new(4);
 
+fn archive_name(entries: &[Meta]) -> String {
+    let Some(folder_id) = entries.first().and_then(|meta| meta.folder.folder_id.as_deref()) else {
+        return ZIP_NAME.to_string();
+    };
+    let Some(root) = entries
+        .first()
+        .and_then(|meta| meta.folder.relative_path.as_deref())
+        .and_then(|path| path.split('/').next())
+    else {
+        return ZIP_NAME.to_string();
+    };
+    if entries.iter().any(|meta| {
+        meta.folder.folder_id.as_deref() != Some(folder_id)
+            || meta.folder.relative_path.as_deref()
+                .and_then(|path| path.split('/').next()) != Some(root)
+    }) {
+        return ZIP_NAME.to_string();
+    }
+    if root.to_ascii_lowercase().ends_with(".zip") {
+        root.to_string()
+    } else {
+        format!("{root}.zip")
+    }
+}
+
 pub(crate) fn parse_ids(raw: &str) -> Option<Vec<Uuid>> {
     let mut ids = Vec::new();
     let mut seen = HashSet::new();
@@ -28,7 +53,7 @@ pub(super) struct BatchQuery {
     ids: String,
 }
 
-fn entry_name(name: &str, used: &mut HashSet<String>) -> String {
+fn entry_name(name: &str, prefix: &str, used: &mut HashSet<String>) -> String {
     let safe = sanitize_name(name).trim_end_matches(['.', ' ']).to_owned();
     let safe = if safe.is_empty() { "file" } else { &safe };
     let (stem, ext) = safe
@@ -37,9 +62,9 @@ fn entry_name(name: &str, used: &mut HashSet<String>) -> String {
         .map_or((safe, ""), |dot| safe.split_at(dot));
     for index in 0.. {
         let candidate = if index == 0 {
-            safe.to_owned()
+            format!("{prefix}{safe}")
         } else {
-            format!("{stem} ({index}){ext}")
+            format!("{prefix}{stem} ({index}){ext}")
         };
         if used.insert(candidate.to_lowercase()) {
             return candidate;
@@ -78,6 +103,16 @@ pub(super) async fn download_batch(
             .collect::<ApiResult<Vec<_>>>()?
     };
     let mut sources = Vec::with_capacity(entries.len());
+    let mut names = HashSet::new();
+    // Reserve directory names first, even if a regular file is selected before the folder.
+    for meta in &entries {
+        if let Some(path) = meta.folder.checked_path(&meta.name, meta.size).map_err(ApiError::bad_request)? {
+            for (index, _) in path.match_indices('/') {
+                names.insert(path[..index].to_lowercase());
+            }
+        }
+    }
+    let zip_name = archive_name(&entries);
     // Open every indexed file before sending attachment headers. A missing file
     // invalidates the batch instead of silently delivering a partial selection.
     for meta in entries {
@@ -91,7 +126,9 @@ pub(super) async fn download_batch(
                 "所选文件已变化，请刷新后重试",
             ));
         }
-        sources.push((meta, file));
+        let prefix = meta.folder.relative_path.as_deref().and_then(|p| p.strip_suffix(&meta.name)).unwrap_or("");
+        let path = entry_name(&meta.name, prefix, &mut names);
+        sources.push((meta, file, path));
     }
     let (writer, reader) = tokio::io::duplex(128 * 1024);
     let task = tokio::spawn(write_zip(writer, sources));
@@ -109,7 +146,7 @@ pub(super) async fn download_batch(
         .header(header::CONTENT_TYPE, "application/zip")
         .header(
             header::CONTENT_DISPOSITION,
-            super::files::content_disposition(ZIP_NAME),
+            super::files::content_disposition(&zip_name),
         )
         .header(header::CACHE_CONTROL, "no-store")
         .body(Body::from_stream(stream))
@@ -118,16 +155,12 @@ pub(super) async fn download_batch(
 
 async fn write_zip(
     writer: tokio::io::DuplexStream,
-    sources: Vec<(Meta, File)>,
+    sources: Vec<(Meta, File, String)>,
 ) -> anyhow::Result<()> {
     let mut archive = ZipFileWriter::with_tokio(writer);
-    let mut names = HashSet::new();
     let mut buffer = vec![0u8; 128 * 1024];
-    for (meta, mut file) in sources {
-        let entry = ZipEntryBuilder::new(
-            entry_name(&meta.name, &mut names).into(),
-            Compression::Stored,
-        );
+    for (meta, mut file, path) in sources {
+        let entry = ZipEntryBuilder::new(path.into(), Compression::Stored);
         let mut entry = archive.write_entry_stream(entry).await?.compat_write();
         let mut hash = Sha256::new();
         let mut length = 0u64;

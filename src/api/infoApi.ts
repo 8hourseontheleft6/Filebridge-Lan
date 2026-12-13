@@ -4,6 +4,7 @@
 import { http } from './httpClient';
 
 export interface HubInfo {
+  folderTransfer?: boolean;
   name: string;
   version: string;
   port: number;

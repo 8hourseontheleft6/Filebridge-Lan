@@ -7,7 +7,12 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { batchDownloadUrl, BATCH_DOWNLOAD_NAME, fileDownloadUrl, MAX_BATCH_DOWNLOAD_FILES } from '../../api/filesApi';
+import {
+  batchDownloadFilename,
+  batchDownloadUrl,
+  fileDownloadUrl,
+  MAX_BATCH_DOWNLOAD_FILES,
+} from '../../api/filesApi';
 import { makeTransferId } from '../../lib/transferId';
 import { tauri } from '../../platform/tauri';
 import {
@@ -73,7 +78,7 @@ export function useDownloadController({
       const transferId = makeTransferId();
       setActiveDownload({
         transferId,
-        name: file.name,
+        name: file.relativePath || file.name,
         loaded: 0,
         total: file.size,
         startedAt: Date.now(),
@@ -119,13 +124,13 @@ export function useDownloadController({
           onToastRef.current({ text: `每次最多下载 ${MAX_BATCH_DOWNLOAD_FILES} 个文件，请减少选择后重试`, kind: 'error' });
           return;
         }
-        const batch = targets.length > 1;
+        const batch = targets.length > 1 || Boolean(targets[0].relativePath);
         startBrowserDownload(
           batch ? batchDownloadUrl(targets.map((file) => file.id), token) : fileDownloadUrl(targets[0].id, token),
-          batch ? BATCH_DOWNLOAD_NAME : targets[0].name,
+          batch ? batchDownloadFilename(targets) : targets[0].name,
         );
         if (!nativePeerBatch) {
-          onToastRef.current(browserBatchToast(targets.length));
+          onToastRef.current(browserBatchToast(targets.length, batch));
         }
         return;
       }

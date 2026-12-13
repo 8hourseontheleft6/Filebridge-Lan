@@ -57,6 +57,7 @@ export async function cancelUpload(token: string, uploadId: string): Promise<voi
 }
 
 export interface ChunkUploadTarget {
+  folder?: { id: string; count: number; relativePath: string };
   name: string;
   uploadId: string;
   offset: number;
@@ -66,7 +67,9 @@ export interface ChunkUploadTarget {
 /** POST target for one chunk; the transport streams the file slice itself. */
 export function chunkUploadUrl(target: ChunkUploadTarget, base = API_BASE): string {
   // Keep the pre-refactor query encoding (`%20` for spaces, this exact order).
-  return `${base}/api/upload/chunk?name=${encodeURIComponent(target.name)}&id=${encodeURIComponent(target.uploadId)}&offset=${target.offset}&total=${target.total}`;
+  const url = `${base}/api/upload/chunk?name=${encodeURIComponent(target.name)}&id=${encodeURIComponent(target.uploadId)}&offset=${target.offset}&total=${target.total}`;
+  const folder = target.folder;
+  return folder ? `${url}&relativePath=${encodeURIComponent(folder.relativePath)}&folderId=${encodeURIComponent(folder.id)}&folderCount=${folder.count}` : url;
 }
 
 export type UploadTransport = 'xhr-blob' | 'fetch-blob';
@@ -117,6 +120,7 @@ export class ChunkUploadError extends Error {
 }
 
 export interface ChunkUploadRequest {
+  folder?: ChunkUploadTarget['folder'];
   token: string;
   file: File;
   uploadId: string;
@@ -142,6 +146,7 @@ export function uploadChunkXhr(request: ChunkUploadRequest): Promise<ChunkUpload
 
   return new Promise<ChunkUploadResponse>((resolve, reject) => {
     const target: ChunkUploadTarget = {
+      folder: request.folder,
       name: request.file.name,
       uploadId: request.uploadId,
       offset: request.offset,
@@ -264,6 +269,7 @@ export async function uploadChunkFetch(
   if (request.signal?.aborted) throw abortError();
 
   const target: ChunkUploadTarget = {
+    folder: request.folder,
     name: request.file.name,
     uploadId: request.uploadId,
     offset: request.offset,

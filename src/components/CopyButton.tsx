@@ -1,32 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { copyBrowserText } from '../platform/browserClipboard';
 import { Icon } from './Icon';
-
-async function copyText(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // 非安全上下文或权限被拒时走 fallback
-  }
-
-  try {
-    const textarea = document.createElement('textarea');
-    textarea.value = text;
-    textarea.style.position = 'fixed';
-    textarea.style.left = '-9999px';
-    textarea.style.top = '0';
-    textarea.setAttribute('readonly', '');
-    document.body.appendChild(textarea);
-    textarea.select();
-    const copied = document.execCommand('copy');
-    document.body.removeChild(textarea);
-    return copied;
-  } catch {
-    return false;
-  }
-}
 
 export function CopyButton({
   text,
@@ -49,7 +23,8 @@ export function CopyButton({
 
   const handleClick = async () => {
     setFailed(false);
-    if (!(await copyText(text))) {
+    setCopied(false);
+    if (!(await copyBrowserText(text))) {
       setFailed(true);
       if (timerRef.current) window.clearTimeout(timerRef.current);
       timerRef.current = window.setTimeout(() => setFailed(false), 2000);

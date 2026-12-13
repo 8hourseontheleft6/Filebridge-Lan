@@ -278,6 +278,8 @@ pub(super) async fn rotate_session(
     }
     let code = generate_session_code();
     *state.inner.session_code.write().await = code.clone();
-    state.inner.tokens.write().await.clear();
+    let mut tokens = state.inner.tokens.write().await;
+    tokens.clear();
+    state.inner.inboxes.lock().await.clear();
     Ok(Json(SessionInfo { code }))
 }

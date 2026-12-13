@@ -10,6 +10,8 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use tempfile::NamedTempFile;
 use tauri::{AppHandle, Emitter, State};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use uuid::Uuid;
@@ -115,32 +117,77 @@ fn emit_progress(app: &AppHandle, transfer_id: &str, loaded: u64, total: u64, st
     );
 }
 
-async fn choose_target(dir: &Path, name: &str, size: u64) -> Result<(PathBuf, bool), String> {
-    let target = dir.join(name);
-    match tokio::fs::metadata(&target).await {
-        Ok(existing) if existing.len() == size => Ok((target, true)),
-        Ok(_) => {
-            let (stem, extension) = split_name(name);
-            for index in 1..1000 {
-                let candidate = match &extension {
-                    Some(extension) => format!("{stem} ({index}).{extension}"),
-                    None => format!("{stem} ({index})"),
-                };
-                let candidate = dir.join(candidate);
-                if tokio::fs::metadata(&candidate).await.is_err() {
-                    return Ok((candidate, false));
-                }
-            }
-            Err("下载目录中存在过多同名文件".to_string())
-        }
-        Err(_) => Ok((target, false)),
+fn is_link(metadata: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        // Junctions and other reparse points may redirect a path outside Downloads.
+        if metadata.file_attributes() & 0x400 != 0 { return true; }
     }
+    metadata.is_symlink()
+}
+
+pub(crate) async fn destination_dir(root: &Path, meta: &Meta) -> Result<PathBuf, String> {
+    let Some(path) = meta.folder.checked_path(&meta.name, meta.size)? else {
+        return Ok(root.to_owned());
+    };
+    let base = tokio::fs::canonicalize(root).await.map_err(|_| "无法打开下载目录")?;
+    let mut dir = root.to_owned();
+    for part in path.rsplit_once('/').ok_or("文件夹信息无效")?.0.split('/') {
+        dir.push(part);
+        match tokio::fs::create_dir(&dir).await {
+            Ok(()) => (),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
+            Err(e) => return Err(format!("无法创建子目录 {part}：{e}")),
+        }
+        let stat = tokio::fs::symlink_metadata(&dir).await.map_err(|_| "无法检查下载子目录")?;
+        if !stat.is_dir() || is_link(&stat) || !tokio::fs::canonicalize(&dir).await
+            .map_err(|_| "无法检查下载子目录")?.starts_with(&base) {
+            return Err(format!("目录 {part} 与文件或链接冲突，请更换下载位置"));
+        }
+    }
+    Ok(dir)
+}
+
+async fn already_saved(path: &Path, meta: &Meta, cancel: &AtomicBool) -> bool {
+    let Ok(stat) = tokio::fs::symlink_metadata(path).await else { return false };
+    if !stat.is_file() || is_link(&stat) || stat.len() != meta.size { return false; }
+    let Ok(mut file) = tokio::fs::File::open(path).await else { return false };
+    let mut hash = Sha256::new();
+    let mut buf = vec![0; 128 * 1024];
+    while !cancel.load(Ordering::Relaxed) {
+        match file.read(&mut buf).await {
+            Ok(0) => return format!("{:x}", hash.finalize()).eq_ignore_ascii_case(&meta.sha256),
+            Ok(n) => hash.update(&buf[..n]),
+            Err(_) => return false,
+        }
+    }
+    false
+}
+
+pub(crate) fn persist_verified(mut temp: NamedTempFile, dir: &Path, name: &str) -> Result<PathBuf, String> {
+    let (stem, extension) = split_name(name);
+    for index in 0..1000 {
+        let path = dir.join(match (index, &extension) {
+            (0, _) => name.to_owned(),
+            (_, Some(ext)) => format!("{stem} ({index}).{ext}"),
+            (_, None) => format!("{stem} ({index})"),
+        });
+        match temp.persist_noclobber(&path) {
+            Ok(_) => return Ok(path),
+            Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
+                temp = error.file
+            }
+            Err(_) => return Err("无法提交已校验的文件".into()),
+        }
+    }
+    Err("下载目录中存在过多同名文件".into())
 }
 
 async fn copy_to_temp(
     source: &Path,
-    temp: &Path,
-    total: u64,
+    temp: &NamedTempFile,
+    meta: &Meta,
     cancel: &AtomicBool,
     app: &AppHandle,
     transfer_id: &str,
@@ -148,9 +195,10 @@ async fn copy_to_temp(
     let mut source_file = tokio::fs::File::open(source)
         .await
         .map_err(|error| format!("读取源文件失败: {error}"))?;
-    let mut target_file = tokio::fs::File::create(temp)
-        .await
-        .map_err(|error| format!("创建临时文件失败: {error}"))?;
+    let total = meta.size;
+    let mut hash = Sha256::new();
+    let mut target_file = tokio::fs::File::from_std(temp.as_file().try_clone()
+        .map_err(|error| format!("打开临时文件失败: {error}"))?);
 
     let mut buffer = vec![0u8; 1024 * 1024];
     let mut loaded = 0u64;
@@ -174,6 +222,7 @@ async fn copy_to_temp(
             .await
             .map_err(|error| format!("写入下载文件失败: {error}"))?;
         loaded += read as u64;
+        hash.update(&buffer[..read]);
 
         if last_emit.elapsed() >= Duration::from_millis(150) || loaded >= total {
             emit_progress(app, transfer_id, loaded, total, "copying");
@@ -191,8 +240,11 @@ async fn copy_to_temp(
         .map_err(|error| format!("同步下载文件失败: {error}"))?;
     drop(target_file);
 
-    if total > 0 && loaded != total {
+    if loaded != total {
         return Err(format!("文件大小不一致：期望 {total}，实际 {loaded}"));
+    }
+    if !format!("{:x}", hash.finalize()).eq_ignore_ascii_case(&meta.sha256) {
+        return Err("文件 SHA-256 校验失败，未保存".into());
     }
     if cancel.load(Ordering::Relaxed) {
         return Err("已取消".to_string());
@@ -384,9 +436,9 @@ async fn run_save_download(
         .map_err(|error| format!("无法创建下载目录: {error}"))?;
 
     let safe_name = crate::hub::sanitize_name(&meta.name);
-    let (target, existed) = choose_target(&target_dir, &safe_name, meta.size).await?;
-
-    if existed {
+    let target_dir = destination_dir(&target_dir, &meta).await?;
+    let target = target_dir.join(&safe_name);
+    if already_saved(&target, &meta, cancel).await {
         emit_progress(app, transfer_id, meta.size, meta.size, "completed");
         return Ok(SavedFile {
             path: target.to_string_lossy().to_string(),
@@ -394,28 +446,58 @@ async fn run_save_download(
         });
     }
 
-    let temp = target_dir.join(format!(".{safe_name}.{transfer_id}.part"));
-    let _ = tokio::fs::remove_file(&temp).await;
+    let temp = tempfile::Builder::new().prefix(".filebridge-").suffix(".part")
+        .tempfile_in(&target_dir).map_err(|e| format!("创建临时文件失败：{e}"))?;
     emit_progress(app, transfer_id, 0, meta.size, "copying");
 
-    if let Err(error) = copy_to_temp(&source, &temp, meta.size, cancel, app, transfer_id).await {
-        let _ = tokio::fs::remove_file(&temp).await;
+    if let Err(error) = copy_to_temp(&source, &temp, &meta, cancel, app, transfer_id).await {
         let status = if error == "已取消" { "cancelled" } else { "failed" };
         emit_progress(app, transfer_id, 0, meta.size, status);
         return Err(error);
     }
 
-    if let Err(error) = tokio::fs::rename(&temp, &target).await {
-        let _ = tokio::fs::remove_file(&temp).await;
+    let target = persist_verified(temp, &target_dir, &safe_name).map_err(|error| {
         emit_progress(app, transfer_id, meta.size, meta.size, "failed");
-        return Err(format!("保存文件失败: {error}"));
-    }
+        error
+    })?;
 
     emit_progress(app, transfer_id, meta.size, meta.size, "completed");
     Ok(SavedFile {
         path: target.to_string_lossy().to_string(),
         existed: false,
     })
+}
+
+#[cfg(test)]
+mod folder_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn restores_nested_paths_and_keeps_equal_length_conflicts() {
+        let temp = tempfile::tempdir_in("target").unwrap();
+        let root = temp.path();
+        let mut meta: Meta = serde_json::from_value(serde_json::json!({
+            "id": Uuid::new_v4().to_string(), "name": "笔记.txt", "size": 3,
+            "sha256": format!("{:x}", Sha256::digest(b"new")), "mime": "text/plain", "createdAt": 0,
+            "relativePath": "作业/语文/笔记.txt", "folderId": Uuid::new_v4().to_string(), "folderCount": 2
+        })).unwrap();
+        let dir = destination_dir(root, &meta).await.unwrap();
+        assert_eq!(dir, root.join("作业").join("语文"));
+        let existing = dir.join(&meta.name);
+        std::fs::write(&existing, b"old").unwrap();
+        let cancel = AtomicBool::new(false);
+        assert!(!already_saved(&existing, &meta, &cancel).await);
+        let file = NamedTempFile::new_in(&dir).unwrap();
+        std::fs::write(file.path(), b"new").unwrap();
+        let saved = persist_verified(file, &dir, &meta.name).unwrap();
+        assert!(already_saved(&saved, &meta, &cancel).await);
+        assert_eq!(saved, dir.join("笔记 (1).txt"));
+        assert_eq!(std::fs::read(existing).unwrap(), b"old");
+        meta.folder.relative_path = Some("作业/语文/笔记.txt/笔记.txt".into());
+        assert!(destination_dir(root, &meta).await.is_err());
+        meta.folder.relative_path = Some("作业/../笔记.txt".into());
+        assert!(destination_dir(root, &meta).await.is_err());
+    }
 }
 
 #[cfg(all(test, target_os = "windows"))]

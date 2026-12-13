@@ -2,9 +2,13 @@
  * File metadata API (`/api/files`, `/api/files/:id`).
  */
 import { API_BASE } from '../platform/runtime';
+import { validFolderPath } from '../lib/folderPath.mjs';
 import { http } from './httpClient';
 
 export interface HubFile {
+  relativePath?: string;
+  folderId?: string;
+  folderCount?: number;
   id: string;
   name: string;
   size: number;
@@ -39,6 +43,21 @@ export function fileDownloadUrl(id: string, token: string, base = API_BASE): str
 
 export const MAX_BATCH_DOWNLOAD_FILES = 100;
 export const BATCH_DOWNLOAD_NAME = 'FileBridge-selected.zip';
+
+/** A selection confined to one folder uses that folder's root name for the archive. */
+export function batchDownloadFilename(files: HubFile[]): string {
+  if (files.length === 0) return BATCH_DOWNLOAD_NAME;
+  const folderId = files[0].folderId;
+  const root = files[0].relativePath?.split('/')[0];
+  if (!folderId || !root || files.some((file) =>
+    file.folderId !== folderId
+      || !file.relativePath
+      || !validFolderPath(file.relativePath, file.name)
+      || file.relativePath.split('/')[0] !== root)) {
+    return BATCH_DOWNLOAD_NAME;
+  }
+  return root.toLowerCase().endsWith('.zip') ? root : `${root}.zip`;
+}
 
 export function batchDownloadUrl(ids: string[], token: string, base = API_BASE): string {
   const query = new URLSearchParams({ ids: ids.join(','), token });

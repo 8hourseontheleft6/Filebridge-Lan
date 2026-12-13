@@ -80,8 +80,11 @@ export class HttpClient {
   }
 
   async request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+    if (options.signal?.aborted) throw ApiError.aborted();
     const method = options.method ?? 'GET';
     const timeoutMs = options.timeoutMs ?? this.defaultTimeoutMs;
+    const body = options.rawBody !== undefined ? options.rawBody
+      : options.body !== undefined ? JSON.stringify(options.body) : undefined;
     const controller = new AbortController();
     let timedOut = false;
     const timer = setTimeout(() => {
@@ -90,16 +93,8 @@ export class HttpClient {
     }, timeoutMs);
     const externalAbort = () => controller.abort();
     options.signal?.addEventListener('abort', externalAbort, { once: true });
-    const abortedByCaller = () => Boolean(options.signal?.aborted);
-
-    const body =
-      options.rawBody !== undefined
-        ? options.rawBody
-        : options.body !== undefined
-          ? JSON.stringify(options.body)
-          : undefined;
-
-    let response: Response;
+    let response: Response | undefined;
+    let parsed: unknown;
     try {
       response = await this.fetchImpl(this.buildUrl(options.url ?? path), {
         method,
@@ -108,17 +103,18 @@ export class HttpClient {
         cache: options.cache ?? 'no-store',
         signal: controller.signal,
       });
+      // Headers alone do not finish the request. Keep both cancellation paths
+      // active until the JSON body has been consumed.
+      parsed = await readBody(response);
     } catch (reason) {
-      const aborted = reason instanceof Error && reason.name === 'AbortError';
-      if (aborted && abortedByCaller()) throw ApiError.aborted();
-      if (aborted || timedOut) throw ApiError.timeout(timeoutMs);
+      if (options.signal?.aborted) throw ApiError.aborted();
+      if (response && !response.ok) throw ApiError.http(response.status);
+      if (timedOut || (reason instanceof Error && reason.name === 'AbortError')) throw ApiError.timeout(timeoutMs);
       throw ApiError.network(reason);
     } finally {
       clearTimeout(timer);
       options.signal?.removeEventListener('abort', externalAbort);
     }
-
-    const parsed = await readBody(response);
 
     if (!response.ok) {
       const server = readServerError(parsed);

@@ -15,6 +15,30 @@ import crypto from 'node:crypto';
 import { partPath, state, filePath, metaPath } from './state.mjs';
 import { log, sanitizeName, sendJson } from './http.mjs';
 import { broadcastUpload } from './events.mjs';
+import { folderFields, matchFolderChunk, reserveFolderEntry, releaseFolderEntry } from './folders.mjs';
+import { MAX_FOLDER_BYTES } from '../../src/lib/folderPath.mjs';
+
+async function publish(meta, res, broadcast) {
+  const reserved = reserveFolderEntry(meta);
+  try {
+    if (!reserved) {
+      await fsp.unlink(filePath(meta.id)).catch(() => {});
+      broadcast('failed');
+      sendJson(res, 400, { error: '文件夹数量、路径或大小与清单不符' });
+      return false;
+    }
+    await fsp.writeFile(metaPath(meta.id), JSON.stringify(meta, null, 2));
+    state.metaMap.set(meta.id, meta);
+    return true;
+  } catch (error) {
+    await fsp.unlink(filePath(meta.id)).catch(() => {});
+    broadcast('failed');
+    sendJson(res, 500, { error: `写入元数据失败: ${error.message}` });
+    return false;
+  } finally {
+    releaseFolderEntry(meta);
+  }
+}
 
 export async function handleUpload(req, res, url) {
   const rawName = url.searchParams.get('name');
@@ -27,6 +51,8 @@ export async function handleUpload(req, res, url) {
   const id = crypto.randomUUID();
   const part = partPath(id);
   const total = Number(req.headers['content-length'] || 0);
+  const folder = folderFields(url.searchParams, rawName, total);
+  if (!folder) return sendJson(res, 400, { error: '文件夹信息无效' });
   const hash = crypto.createHash('sha256');
   const ws = fs.createWriteStream(part, { flags: 'wx' });
 
@@ -97,6 +123,11 @@ export async function handleUpload(req, res, url) {
   }
 
   const finalPath = filePath(id);
+  if (folder.relativePath && received > MAX_FOLDER_BYTES) {
+    await cleanup();
+    broadcast('failed');
+    return sendJson(res, 413, { error: '文件超过文件夹传输限制' });
+  }
   try {
     await fsp.rename(part, finalPath);
   } catch (error) {
@@ -109,22 +140,14 @@ export async function handleUpload(req, res, url) {
   const meta = {
     id,
     name,
+    ...folder,
     size: received,
     sha256: hash.digest('hex'),
     mime: String(req.headers['content-type'] || 'application/octet-stream').split(';')[0],
     createdAt: Date.now(),
   };
 
-  try {
-    await fsp.writeFile(metaPath(id), JSON.stringify(meta, null, 2));
-  } catch (error) {
-    await fsp.unlink(finalPath).catch(() => {});
-    broadcast('failed');
-    sendJson(res, 500, { error: `写入元数据失败: ${error.message}` });
-    return;
-  }
-
-  state.metaMap.set(id, meta);
+  if (!await publish(meta, res, broadcast)) return;
   log(`上传完成: ${name} (${received} bytes, sha256=${meta.sha256.slice(0, 12)}…)`);
   broadcast('completed');
   sendJson(res, 201, meta);
@@ -149,18 +172,21 @@ export async function handleUploadChunk(req, res, url) {
   }
 
   const name = sanitizeName(rawName);
+  const folder = folderFields(url.searchParams, rawName, total);
+  if (!folder) return sendJson(res, 400, { error: '文件夹信息无效' });
   const part = partPath(id);
   let existing = 0;
+  if (state.metaMap.has(id)) return sendJson(res, 409, { error: '上传已完成', offset: state.metaMap.get(id).size });
   try { existing = (await fsp.stat(part)).size; } catch { /* missing */ }
-  if (offset === 0 && existing > 0) {
-    await fsp.unlink(part).catch(() => {});
-    existing = 0;
-  }
   if (offset > 0 && existing !== offset) {
     sendJson(res, 409, { error: `offset mismatch: ${existing}`, offset: existing });
     return;
   }
-
+  if (!await matchFolderChunk(part, folder, total, offset)) return sendJson(res, 400, { error: '续传目录信息不一致' });
+  if (offset === 0 && existing > 0) {
+    await fsp.unlink(part).catch(() => {});
+    existing = 0;
+  }
   const ws = fs.createWriteStream(part, { flags: offset === 0 ? 'w' : 'a' });
   let received = 0;
   let lastEmit = 0;
@@ -201,6 +227,7 @@ export async function handleUploadChunk(req, res, url) {
 
   const newOffset = offset + received;
   if (newOffset > total) {
+    await fsp.truncate(part, offset);
     broadcast('failed');
     sendJson(res, 400, { error: '上传分块超过总大小' });
     return;
@@ -238,20 +265,14 @@ export async function handleUploadChunk(req, res, url) {
   const meta = {
     id,
     name,
+    ...folder,
     size: total,
     sha256: hash.digest('hex'),
     mime: String(req.headers['content-type'] || 'application/octet-stream').split(';')[0],
     createdAt: Date.now(),
   };
-  try {
-    await fsp.writeFile(metaPath(id), JSON.stringify(meta, null, 2));
-  } catch (error) {
-    await fsp.unlink(finalPath).catch(() => {});
-    broadcast('failed');
-    sendJson(res, 500, { error: `写入元数据失败: ${error.message}` });
-    return;
-  }
-  state.metaMap.set(id, meta);
+  if (folder.folderId) await fsp.unlink(`${part}.folder`).catch(() => {});
+  if (!await publish(meta, res, broadcast)) return;
   broadcast('completed');
   log(`分块上传完成: ${name} (${total} bytes)`);
   sendJson(res, 201, { id, offset: total, complete: true, file: meta });
@@ -278,6 +299,7 @@ export async function handleChunkCancel(res, id) {
     return;
   }
   await fsp.unlink(partPath(id)).catch(() => {});
+  await fsp.unlink(`${partPath(id)}.folder`).catch(() => {});
   res.writeHead(204);
   res.end();
 }

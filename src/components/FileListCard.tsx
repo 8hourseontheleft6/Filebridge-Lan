@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { Fragment, useMemo, useRef, useState } from 'react';
 
 import type { HubFile } from '../features/files/types';
 import { formatBytes } from '../lib/format';
@@ -27,6 +27,10 @@ interface FileListCardProps {
   batchDeleting: boolean;
   savedPaths: Record<string, string>;
   onSelectFiles: (files: FileList | File[]) => void;
+  folderEnabled: boolean;
+  uploading: boolean;
+  onSelectFolder: (files: File[]) => void;
+  onToggleFolder: (id: string) => void;
   onUploadPending: () => void;
   onClearPending: () => void;
   onSaveSelected: () => void;
@@ -48,6 +52,20 @@ function fileExtension(name: string): string {
   return ext ? ext.slice(0, 4).toUpperCase() : 'FILE';
 }
 
+// Keep an interleaved upload together, without merging two folders with the same name.
+function groupRows(rows: FileListRow[]) {
+  const groups = new Map<string, FileListRow[]>();
+  for (const row of rows) {
+    const key = row.item.folderId ? `folder:${row.item.folderId}` : row.key;
+    const group = groups.get(key);
+    if (group) group.push(row);
+    else groups.set(key, [row]);
+  }
+  return Array.from(groups.values()).flatMap(group => group.map((row, i) => ({
+    ...row, members: i === 0 && row.item.folderId ? group.filter(member => !member.leaving) : [],
+  })));
+}
+
 /** File list card: presentation and page-level button wiring only. */
 export function FileListCard({
   files,
@@ -66,6 +84,10 @@ export function FileListCard({
   batchDeleting,
   savedPaths,
   onSelectFiles,
+  folderEnabled,
+  uploading,
+  onSelectFolder,
+  onToggleFolder,
   onUploadPending,
   onClearPending,
   onSaveSelected,
@@ -81,16 +103,22 @@ export function FileListCard({
   onBrowserDownload,
 }: FileListCardProps) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const folderRef = useRef<HTMLInputElement>(null);
+  const rows = useMemo(() => groupRows(fileRows), [fileRows]);
+  const [expandedFolders, setExpandedFolders] = useState<Set<string>>(() => new Set());
+  const pendingFolder = pendingFiles[0]?.webkitRelativePath?.split('/')[0];
+  const uploadDisabled = online === false || uploading || Boolean(pendingFolder);
   const mediaInputRef = useRef<HTMLInputElement>(null);
   const selecting = selectedIds.size > 0;
   const batchDisabled = online === false || batchSaving || batchDeleting || savingId !== null;
   const saveLabel = `${desktop || nativePeerBatch ? '保存所选' : '下载所选'} (${selectedIds.size})`;
-  const saveTitle = !desktop && !nativePeerBatch && selectedIds.size > 1 ? `${saveLabel} · ZIP` : saveLabel;
+  const zip = selectedIds.size > 1 || files.some(file => file.relativePath && selectedIds.has(file.id));
+  const saveTitle = !desktop && !nativePeerBatch && zip ? `${saveLabel} · ZIP` : saveLabel;
   const deleteLabel = batchDeleting ? '删除中…' : `删除所选 (${selectedIds.size})`;
 
   return (
     <article className="card files-card">
-      <div className={`card-head files-card-head${selecting ? ' is-selecting' : ''}`}>
+      <div className={`card-head files-card-head${selecting ? ' is-selecting' : folderEnabled ? ' has-folder-picker' : ''}`}>
         <div className="files-card-title">
           <h2>文件列表</h2>
           <span className="count-badge">{files.length}</span>
@@ -99,7 +127,7 @@ export function FileListCard({
           {files.length > 0 && (
             <button
               type="button"
-              className={`btn btn-ghost btn-icon-round${allSelected ? ' is-active' : ''}`}
+              className={`btn btn-ghost btn-icon-round files-select-all${allSelected ? ' is-active' : ''}`}
               onClick={onToggleAll}
               disabled={online === false}
               aria-pressed={allSelected}
@@ -113,16 +141,22 @@ export function FileListCard({
             type="button"
             className="btn btn-ghost btn-icon-round"
             onClick={selecting ? onSaveSelected : () => inputRef.current?.click()}
-            disabled={selecting ? batchDisabled : online === false}
+            disabled={selecting ? batchDisabled : uploadDisabled}
             aria-label={selecting ? saveLabel : '选择文件上传'}
             title={selecting ? saveTitle : '选择文件上传'}
           >
             <Icon name={selecting ? 'download' : 'plus'} size={15} />
           </button>
+          {folderEnabled && !selecting && (
+            <button type="button" className="btn btn-ghost btn-icon-round" aria-label="上传文件夹" title="上传文件夹"
+              disabled={uploadDisabled || pendingFiles.length > 0} onClick={() => folderRef.current?.click()}>
+              <Icon name="folder-upload" size={17} />
+            </button>
+          )}
           {(desktop || selecting) && (
             <button
               type="button"
-              className={`btn btn-${selecting ? 'danger' : 'ghost'} btn-icon-round`}
+              className={`btn btn-${selecting ? 'danger' : 'ghost'} btn-icon-round${selecting ? '' : ' files-open-directory'}`}
               onClick={selecting ? onDeleteSelected : onOpenDownloadDir}
               disabled={selecting && batchDisabled}
               title={selecting ? deleteLabel : '打开下载文件夹'}
@@ -149,9 +183,18 @@ export function FileListCard({
         </p>
       )}
 
-      {needsPicker && !selecting && (
+      {folderEnabled && (
+        <input ref={folderRef} type="file" multiple {...{ webkitdirectory: '' }} hidden
+          disabled={uploadDisabled || pendingFiles.length > 0} aria-label="选择要上传的文件夹"
+          onChange={event => {
+            onSelectFolder(Array.from(event.currentTarget.files ?? []));
+            event.currentTarget.value = '';
+          }} />
+      )}
+
+      {needsPicker && !selecting && !pendingFolder && (
         <div className="ios-media-picker">
-          <button type="button" className="btn btn-small btn-ghost" onClick={() => mediaInputRef.current?.click()} disabled={online === false}>
+          <button type="button" className="btn btn-small btn-ghost" onClick={() => mediaInputRef.current?.click()} disabled={uploadDisabled}>
             选择照片 / 视频
           </button>
           <span>Safari 可连续选择多张；iCloud 照片请先下载原片</span>
@@ -191,12 +234,15 @@ export function FileListCard({
 
       {pendingFiles.length > 0 && (
         <div className="pending-files" role="status">
-          <p>已选择 {pendingFiles.length} 个文件，可继续添加后统一上传。</p>
+          {pendingFolder ? (
+            <p className="folder-summary"><strong title={pendingFolder}>{pendingFolder}</strong>
+              {pendingFiles.length} 个文件 · {formatBytes(pendingFiles.reduce((sum, file) => sum + file.size, 0))} · 不含空目录</p>
+          ) : <p>已选择 {pendingFiles.length} 个文件，可继续添加后统一上传。</p>}
           <div className="pending-actions">
-            <button type="button" className="btn btn-small btn-ghost" onClick={() => mediaInputRef.current?.click()} disabled={online === false}>
+            {!pendingFolder && <button type="button" className="btn btn-small btn-ghost" onClick={() => mediaInputRef.current?.click()} disabled={uploadDisabled}>
               继续选择
-            </button>
-            <button type="button" className="btn btn-small btn-primary" onClick={onUploadPending} disabled={online === false}>
+            </button>}
+            <button type="button" className="btn btn-small btn-primary" onClick={onUploadPending} disabled={online === false || uploading}>
               开始上传
             </button>
             <button type="button" className="btn btn-small btn-ghost" onClick={onClearPending}>
@@ -212,11 +258,45 @@ export function FileListCard({
         <div className="file-list">
           {fileRows.length === 0 && (
             <p className="file-list-empty">
-              把文件拖到窗口任意位置，或点右上角 <Icon name="plus" size={13} /> 上传
+              拖入文件或点 <Icon name="plus" size={13} /> 上传{folderEnabled && <>，点 <Icon name="folder-upload" size={15} /> 选择文件夹</>}
             </p>
           )}
-          {fileRows.map(({ key, item: file, leaving }) => (
-            <div className={`reveal${leaving ? ' is-leaving' : ''}`} key={key} aria-hidden={leaving || undefined}>
+          {rows.map(({ key, item: file, leaving, members }) => {
+            const folderExpanded = Boolean(file.folderId && expandedFolders.has(file.folderId));
+            const groupSelected = members.length > 0 && members.every(row => selectedIds.has(row.item.id));
+            const folderName = file.relativePath?.split('/')[0] || file.name;
+            return (
+            <Fragment key={key}>
+            {members.length > 0 && file.folderId && (
+              <div className="folder-group">
+                <button type="button" className="folder-group-toggle"
+                  aria-expanded={folderExpanded}
+                  aria-label={`${folderExpanded ? '收起' : '展开'}文件夹 ${folderName}`}
+                  onClick={() => setExpandedFolders(prev => {
+                    const next = new Set(prev);
+                    if (next.has(file.folderId!)) next.delete(file.folderId!);
+                    else next.add(file.folderId!);
+                    return next;
+                  })}>
+                  <Icon name="chevron-down" size={14} className="folder-group-chevron" />
+                  <Icon name="folder" size={16} />
+                  <strong title={folderName}>{folderName}</strong>
+                  <span className="folder-group-meta">
+                    {members.length === file.folderCount ? `${members.length} 个文件` : `已有 ${members.length}/${file.folderCount} 个`}
+                    {' · '}{formatBytes(members.reduce((sum, member) => sum + member.item.size, 0))}
+                  </span>
+                </button>
+                <button type="button" className="btn btn-small btn-ghost folder-group-select" disabled={batchDisabled}
+                  aria-pressed={groupSelected}
+                  aria-label={`${groupSelected ? '取消选择' : '选择'}文件夹 ${folderName} 中的全部文件`}
+                  onClick={() => onToggleFolder(file.folderId!)}>
+                  {groupSelected ? '取消选择' : '选择全部'}
+                </button>
+              </div>
+            )}
+            <div className={`reveal folder-member${leaving ? ' is-leaving' : ''}`}
+              hidden={Boolean(file.folderId) && !folderExpanded}
+              aria-hidden={leaving || (Boolean(file.folderId) && !folderExpanded) || undefined}>
               <div className={`file-item file-row${selectedIds.has(file.id) ? ' selected' : ''}`}>
                 <label className="file-select-hit">
                   <input
@@ -225,12 +305,13 @@ export function FileListCard({
                     checked={selectedIds.has(file.id)}
                     onChange={() => onToggleSelected(file.id)}
                     disabled={online === false}
-                    aria-label={`选择 ${file.name}`}
+                    aria-label={`选择 ${file.relativePath || file.name}`}
                   />
                 </label>
                 <span className="file-icon file-ext" aria-hidden>{fileExtension(file.name)}</span>
-                <div className="file-main" title={file.name}>
+                <div className="file-main" title={file.relativePath || file.name}>
                   <div className="file-name">{file.name}</div>
+                  {file.relativePath && <div className="file-status folder-parent">{file.relativePath.slice(0, -file.name.length - 1)}</div>}
                   <div className="file-status">
                     {formatBytes(file.size)} · SHA-256 {file.sha256.slice(0, 10)}…
                   </div>
@@ -243,7 +324,7 @@ export function FileListCard({
                         className="btn btn-small btn-ghost"
                         onClick={() => onSaveFile(file)}
                         disabled={online === false || savingId !== null || batchSaving || batchDeleting}
-                        title={`保存 ${file.name}`}
+                        title={`保存 ${file.relativePath || file.name}`}
                       >
                         {savingId === file.id ? '保存中…' : savedPaths[file.id] ? '重新保存' : (<><Icon name="download" size={14} /> 保存</>)}
                       </button>
@@ -272,8 +353,8 @@ export function FileListCard({
                         }
                         onBrowserDownload(file);
                       }}
-                      title={`下载 ${file.name}`}
-                      aria-label={`下载 ${file.name}`}
+                      title={`下载 ${file.relativePath || file.name}`}
+                      aria-label={`下载 ${file.relativePath || file.name}`}
                     >
                       <Icon name="download" size={14} />
                     </a>
@@ -283,15 +364,17 @@ export function FileListCard({
                     className="btn btn-icon"
                     onClick={() => onDeleteFile(file.id)}
                     disabled={online === false}
-                    title={`删除 ${file.name}`}
-                    aria-label={`删除 ${file.name}`}
+                    title={`删除 ${file.relativePath || file.name}`}
+                    aria-label={`删除 ${file.relativePath || file.name}`}
                   >
                     <Icon name="trash" size={14} />
                   </button>
                 </div>
               </div>
             </div>
-          ))}
+            </Fragment>
+            );
+          })}
         </div>
       </div>
     </article>

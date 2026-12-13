@@ -17,6 +17,7 @@ import { makeTransferId } from '../../lib/transferId';
 import { hasServerFile, resolveServerOffset } from '../../lib/uploadOffsets';
 import { isIosDevice } from '../../platform/runtime';
 import type { HubFile } from '../files/types';
+import { folderManifest } from './folderService';
 import {
   IOS_UPLOAD_CHUNK_SIZE,
   UPLOAD_CHUNK_SIZE,
@@ -104,6 +105,9 @@ export function useUploadController({
         chunkSize,
         sendChunk: (chunkFile, uploadId, offset, size, chunkTransport, callbacks) => {
           const request = {
+            folder: batch?.folderId ? {
+              id: batch.folderId, count: batch.count, relativePath: chunkFile.webkitRelativePath,
+            } : undefined,
             token: tokenAtStart,
             file: chunkFile,
             uploadId,
@@ -134,8 +138,16 @@ export function useUploadController({
       resumeCurrent?: { id: string; offset: number },
     ) => {
       if (files.length === 0) return;
-      const startedAt = queueRef.current?.startedAt || Date.now();
+      const previous = queueRef.current?.files === files ? queueRef.current : null;
+      const startedAt = previous?.startedAt || Date.now();
       const queue = createUploadQueue(files, startIndex, completedBefore, startedAt);
+      if (files.some(file => file.webkitRelativePath)) {
+        try { folderManifest(files); } catch (reason) {
+          onErrorRef.current(reason instanceof Error ? reason.message : String(reason));
+          return;
+        }
+        queue.folderId = previous?.folderId ?? makeTransferId();
+      }
       queueRef.current = queue;
       let completedBytes = completedBefore;
       onErrorRef.current('');
@@ -145,21 +157,26 @@ export function useUploadController({
         const resume = index === startIndex ? resumeCurrent : undefined;
         try {
           const saved = await runUpload(file, resume, {
+            folderId: queue.folderId,
             index: index + 1,
             count: files.length,
             totalBytes: queue.totalBytes,
             baseBytes: completedBytes,
             startedAt,
           });
+          if (queue.folderId && (saved.folderId !== queue.folderId || saved.relativePath !== file.webkitRelativePath || saved.folderCount !== files.length)) {
+            throw new Error('主机未确认文件夹结构，已停止上传。请检查两端版本并重新选择文件夹');
+          }
           completedBytes += saved.size;
           queueRef.current = advanceUploadQueue(queue, index + 1, completedBytes);
         } catch (reason) {
           if (reason instanceof UploadCancelledError) {
-            queueRef.current = null;
             update({ status: 'cancelled', error: undefined });
             onErrorRef.current('');
           } else {
-            onErrorRef.current(reason instanceof Error ? reason.message : String(reason));
+            const message = reason instanceof Error ? reason.message : String(reason);
+            update({ status: 'error', error: message });
+            onErrorRef.current(message);
           }
           return;
         }
@@ -205,6 +222,12 @@ export function useUploadController({
       }
 
       if (hasServerFile(status)) {
+        if (queue?.folderId && (status.file?.folderId !== queue.folderId || status.file.relativePath !== file.webkitRelativePath || status.file.folderCount !== queue.files.length)) {
+          const message = '主机未确认文件夹结构，请重新选择文件夹';
+          update({ status: 'error', checking: false, error: message });
+          onErrorRef.current(message);
+          return;
+        }
         const doneOffset = status.offset;
         if (queue && current.file) {
           const nextCompleted = queue.completedBytes + current.file.size;
@@ -288,7 +311,7 @@ export function useUploadController({
 
   const cancelUpload = useCallback(() => {
     cancelRef.current = true;
-    queueRef.current = null;
+    if (!queueRef.current?.folderId) queueRef.current = null;
     abortRef.current?.abort();
     const id = uploadRef.current?.uploadId;
     if (id && token) {

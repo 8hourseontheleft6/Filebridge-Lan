@@ -28,6 +28,7 @@ import {
   handleClipboardWrite,
 } from './clipboard.mjs';
 import { handleEvents } from './events.mjs';
+import { handleInbox } from './inbox.mjs';
 import { handleBatchDownload } from './file-batch.mjs';
 import {
   handleDelete,
@@ -52,6 +53,7 @@ export async function route(req, res) {
     sendJson(res, 200, {
       name: 'Filebridge-Lan Hub',
       version: VERSION,
+      folderTransfer: true,
       port: PORT,
       ips: primaryIps(),
       files: state.metaMap.size,
@@ -98,6 +100,11 @@ export async function route(req, res) {
 
   if (pathname === '/api/events' && req.method === 'GET') {
     handleEvents(req, res, url);
+    return;
+  }
+
+  if (pathname.startsWith('/api/inbox/')) {
+    await handleInbox(req, res, url);
     return;
   }
 
