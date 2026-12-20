@@ -241,6 +241,19 @@ struct Info {
 }
 
 impl HubState {
+    pub(super) async fn token_active(&self, token: &str) -> bool {
+        let now = Instant::now();
+        let mut tokens = self.inner.tokens.write().await;
+        tokens.retain(|entry| {
+            entry.expires_at > now
+                && entry
+                    .device_fingerprint
+                    .as_deref()
+                    .map_or(true, |fingerprint| self.inner.identity.is_trusted(fingerprint))
+        });
+        tokens.iter().any(|entry| constant_time_eq(&entry.token, token))
+    }
+
     fn file_path(&self, id: &str) -> PathBuf {
         self.inner.files_dir.join(format!("{id}.bin"))
     }

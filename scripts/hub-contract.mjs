@@ -171,6 +171,12 @@ function sseClient(base, token) {
       }
       let text = '';
       const waiters = [];
+      const endWaiters = [];
+      let ended = false;
+      res.on('end', () => {
+        ended = true;
+        for (const resolveEnd of endWaiters.splice(0)) resolveEnd();
+      });
       res.setEncoding('utf8');
       res.on('data', (chunk) => {
         text += chunk;
@@ -198,6 +204,18 @@ function sseClient(base, token) {
         },
         close() {
           req.destroy();
+        },
+        waitForEnd(timeoutMs) {
+          if (ended) return Promise.resolve();
+          return new Promise((resolveEnd, rejectEnd) => {
+            const timer = setTimeout(() => {
+              rejectEnd(new Error('SSE stream did not end after token revocation'));
+            }, timeoutMs);
+            endWaiters.push(() => {
+              clearTimeout(timer);
+              resolveEnd();
+            });
+          });
         },
         text: () => text,
       });
@@ -821,6 +839,7 @@ async function checkDeviceAutoConnect(hub) {
     },
   }), 404, 'auto connect replay after success');
 
+  const revokedSse = await sseClient(hub.base, decrypted.token);
   const forgotten = await request(
     hub.base,
     `/api/trust/devices/${client.identity.fingerprint}`,
@@ -830,6 +849,8 @@ async function checkDeviceAutoConnect(hub) {
   expectStatus(await request(hub.base, '/api/files', {
     headers: { Authorization: `Bearer ${decrypted.token}` },
   }), 401, 'forget revokes device token');
+  await revokedSse.waitForEnd(7000);
+  revokedSse.close();
   const revokedChallenge = await makeChallenge(hub, client);
   const revokedAuto = await jsonRequest(hub.base, '/api/connect/auto', {
     body: {

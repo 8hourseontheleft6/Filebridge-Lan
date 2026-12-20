@@ -41,8 +41,8 @@
 本地开发构建（仅供本机验收，不是 CI Release 资产）：
 
 - 路径：`src-tauri/target/release/bundle/nsis/Filebridge-Lan_1.7.0-preview.3_x64-setup.exe`
-- 大小：`6,602,473` bytes
-- SHA-256：`9169b081ad45fc705380456472762c4a7d011fa86a915b118ed112bb2a9e1e12`
+- 大小：`6,653,060` bytes
+- SHA-256：`cadf363f808736e148e7568d709ccabdf13e59de9fa039a9a3073eff774638a1`
 
 最终安装包以本 tag 的 CI Release workflow 构建结果及资产 SHA-256 为准。
 

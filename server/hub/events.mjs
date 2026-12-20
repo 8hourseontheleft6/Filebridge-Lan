@@ -7,7 +7,7 @@
  */
 
 import { state } from './state.mjs';
-import { requireToken } from './security.mjs';
+import { isTokenActive, requestToken, requireToken } from './security.mjs';
 
 export function broadcastUpload(event) {
   const payload = `event: upload\ndata: ${JSON.stringify(event)}\n\n`;
@@ -22,6 +22,7 @@ export function broadcastUpload(event) {
 
 export function handleEvents(req, res, url) {
   if (!requireToken(req, res, url)) return;
+  const token = requestToken(req, url);
   res.writeHead(200, {
     'Content-Type': 'text/event-stream; charset=utf-8',
     'Cache-Control': 'no-cache, no-transform',
@@ -31,19 +32,24 @@ export function handleEvents(req, res, url) {
   res.write(': connected\n\n');
   state.sseClients.add(res);
 
-  const timer = setInterval(() => {
+  let timer;
+  const cleanup = () => {
+    if (timer) clearInterval(timer);
+    state.sseClients.delete(res);
+  };
+
+  timer = setInterval(() => {
+    if (!isTokenActive(token)) {
+      cleanup();
+      res.end();
+      return;
+    }
     try {
       res.write('event: heartbeat\ndata: {}\n\n');
     } catch {
-      clearInterval(timer);
-      state.sseClients.delete(res);
+      cleanup();
     }
   }, 5000);
-
-  const cleanup = () => {
-    clearInterval(timer);
-    state.sseClients.delete(res);
-  };
   req.on('close', cleanup);
   res.on('close', cleanup);
 }
