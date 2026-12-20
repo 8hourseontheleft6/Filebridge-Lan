@@ -557,6 +557,7 @@ input {
   display: flex;
   align-items: center;
   gap: 7px;
+  width: 100%;
   min-width: 0;
   min-height: 36px;
   padding: 4px 6px;
@@ -586,13 +587,29 @@ input {
   white-space: nowrap;
 }
 
-.folder-group-toggle strong {
+.folder-group-main {
+  display: flex;
   flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 .folder-group-meta {
-  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 5px;
+  min-width: 0;
   color: var(--text-dim);
-  white-space: nowrap;
+  font-size: 0.75rem;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums lining-nums;
+  white-space: normal;
+}
+.folder-group-meta > time::before {
+  content: '·';
+  margin-right: 5px;
+  color: var(--text-dim);
 }
 .folder-group-select {
   min-height: 32px;
@@ -610,7 +627,8 @@ input {
 }
 
 @container (max-width: 420px) {
-  .folder-group-meta { display: none; }
+  .folder-group-stats { display: none; }
+  .folder-group-meta > time::before { content: none; }
   .folder-group-select { padding-inline: 8px; }
 }
 
@@ -4561,4 +4579,76 @@ input {
   .clipboard-card .btn {
     min-height: 44px;
   }
+}
+
+/* Upload metadata: size and time stay compact; the hash prefix is opt-in. */
+.file-status.file-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 7px;
+  overflow: visible;
+  line-height: 1.45;
+  white-space: normal;
+}
+.file-meta > span,
+.file-meta > time {
+  min-width: 0;
+}
+.file-meta > time {
+  white-space: normal;
+}
+.file-meta .file-hash {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 4px;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.file-hash-value {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+@container (max-width: 420px) {
+  .file-hash-label { display: none; }
+}
+
+/* File-list preference: a standard checkbox with a full-row touch target. */
+.settings-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  padding: 3px 0;
+  cursor: pointer;
+}
+.settings-choice input {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  accent-color: var(--primary-strong);
+  cursor: pointer;
+}
+.settings-choice input:focus-visible {
+  outline: 2px solid var(--primary-strong);
+  outline-offset: 3px;
+}
+.settings-choice-copy {
+  display: block;
+  min-width: 0;
+}
+.settings-choice-copy strong {
+  display: block;
+  color: var(--text);
+  font-size: 0.86rem;
+  line-height: 1.4;
+}
+.settings-choice-copy small {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-dim);
+  font-size: 0.78rem;
+  line-height: 1.5;
 }

@@ -43,9 +43,10 @@ function needsSequentialFilePicker(): boolean {
 interface HttpTransferProps {
   lanService?: LanServiceStatus | null;
   networkBlocked?: boolean;
+  showHashes?: boolean;
 }
 
-export function HttpTransfer({ lanService = null, networkBlocked = false }: HttpTransferProps = {}) {
+export function HttpTransfer({ lanService = null, networkBlocked = false, showHashes = false }: HttpTransferProps = {}) {
   const desktop = isTauriHost();
   // The gate either means "real network is Public" or "no real network at all".
   const noUsableNetwork = lanService?.gate === 'no_usable_network';
@@ -817,6 +818,7 @@ export function HttpTransfer({ lanService = null, networkBlocked = false }: Http
           batchSaving={batchSaving}
           batchDeleting={batchDeleting}
           savedPaths={savedPaths}
+          showHashes={showHashes}
           onSelectFiles={selectFiles}
           folderEnabled={folderEnabled}
           uploading={upload?.status === 'uploading' || upload?.status === 'retrying'}

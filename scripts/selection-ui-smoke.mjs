@@ -19,11 +19,13 @@ const assets = await build({
       import { useState } from 'react';
       import { createRoot } from 'react-dom/client';
       import { FileListCard } from './src/components/FileListCard';
+      import { SettingsPanel } from './src/components/SettingsPanel';
       import { BrowserInbox, InboxSender } from './src/components/BrowserInbox';
       import { ClipboardPanel } from './src/http/ClipboardPanel';
       import { useDownloadController } from './src/features/downloads/useDownloadController';
       import { useUploadController } from './src/features/uploads/useUploadController';
       import { useFilesController } from './src/features/files/useFilesController';
+      import { useFileListPreferences } from './src/features/files/useFileListPreferences';
       import { folderManifest } from './src/features/uploads/folderService';
       import './src/index.css';
       import './src/dashboard.css';
@@ -45,8 +47,9 @@ const assets = await build({
           document.dispatchEvent(new Event('visibilitychange'));
         };
       }
+      const fixtureCreatedAt = [Date.UTC(2026, 11, 13, 6, 32, 8), Date.UTC(2026, 11, 12, 6, 30, 1)];
       const files = ['Poker-Phigros-Full-Deck-long-file-name.zip', '屏幕截图 2026-11-28 134155 very-long-filename.png']
-        .map((name, id) => ({ id: '00000000-0000-4000-8000-00000000000' + (id + 1), name, size: 13800, sha256: 'a'.repeat(64), mime: '', createdAt: 0 }));
+        .map((name, id) => ({ id: '00000000-0000-4000-8000-00000000000' + (id + 1), name, size: 13800, sha256: 'a'.repeat(64), mime: '', createdAt: fixtureCreatedAt[id] }));
       const noop = () => {};
       function Fixture() {
         const [selected, select] = useState(new Set());
@@ -63,9 +66,16 @@ const assets = await build({
         window.setFixtureOnline = setOnline;
         const [session, setSession] = useState('fixture-a');
         window.changeSession = setSession;
+        const { showHashes, setShowHashes } = useFileListPreferences();
+        window.setShowHashes = setShowHashes;
         if (location.pathname === '/clipboard') {
           return <main style={{margin: '12px'}}>
             <ClipboardPanel key={session} token={session} desktop={desktop} online={online} publicPaused={false} />
+          </main>;
+        }
+        if (location.pathname === '/settings') {
+          return <main style={{maxWidth: 'min(700px, calc(100% - 32px))', margin: '20px auto'}}>
+            <SettingsPanel onClose={noop} showHashes={showHashes} onShowHashesChange={setShowHashes} />
           </main>;
         }
         return <main style={{maxWidth: 'min(700px, calc(100% - 32px))', margin: '20px auto'}}>
@@ -76,7 +86,7 @@ const assets = await build({
             desktop={desktop} nativePeerBatch={false} needsPicker={!desktop} pendingFiles={pending} refreshSpinning={false}
             folderEnabled={'webkitdirectory' in HTMLInputElement.prototype} uploading={uploader.upload?.status === 'uploading'}
             onToggleFolder={folders.toggleFolder} onSelectFolder={files => { folderManifest(files); setPending(files); }}
-            error='' savingId={null} batchSaving={false} batchDeleting={false} savedPaths={{}}
+            error='' savingId={null} batchSaving={false} batchDeleting={false} savedPaths={{}} showHashes={showHashes}
             onSelectFiles={noop} onUploadPending={() => { uploader.startUpload(pending); setPending([]); }} onClearPending={() => setPending([])}
             onSaveSelected={() => saveSelected(visible.filter(file => ids.has(file.id)))}
             onDeleteSelected={noop} onToggleAll={() => select(selected.size === files.length ? new Set() : new Set(files.map(file => file.id)))}
@@ -98,7 +108,8 @@ const assets = await build({
     build.onResolve({ filter: /platform\/runtime$/ }, () => ({ path: 'runtime', namespace: 'fixture' }));
     build.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: 'export const API_BASE = ""; export const isTauriHost = () => false; export const isIosDevice = () => false;' }));
   }}],
-  jsx: 'automatic', bundle: true, outdir: 'out', write: false, loader: { '.woff2': 'dataurl' },
+  jsx: 'automatic', bundle: true, outdir: 'out', write: false,
+  loader: { '.woff2': 'dataurl', '.svg': 'dataurl', '.png': 'dataurl' },
 });
 const batchRequests = [];
 const singleRequests = [];
@@ -112,6 +123,8 @@ const firstOffer = { id: 'batch', fileCount: 2, files: fixtureFiles };
 const secondOffer = { id: 'single', fileCount: 1, files: [fixtureFiles[1]] };
 let offers = [firstOffer, secondOffer];
 const uploaded = [];
+let folderUploadCount = 0;
+const folderUploadBase = Date.UTC(2026, 11, 13, 5, 0, 0);
 const server = http.createServer((req, res) => {
   const asset = assets.outputFiles.find((file) => req.url === '/' + path.basename(file.path));
   const json = (body) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(body)); };
@@ -154,7 +167,7 @@ const server = http.createServer((req, res) => {
     req.on('end', () => {
       const data = Buffer.concat(chunks);
       const file = { name: params.get('name'), id: params.get('id'), size: data.length,
-        sha256: createHash('sha256').update(data).digest('hex'), createdAt: Date.now(),
+        sha256: createHash('sha256').update(data).digest('hex'), createdAt: folderUploadBase + folderUploadCount++ * 1000,
         relativePath: params.get('relativePath'), folderId: params.get('folderId'), folderCount: Number(params.get('folderCount')) };
       uploaded.push(file);
       res.statusCode = 201;
@@ -250,6 +263,39 @@ try {
     await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/${desktop ? '?desktop' : ''}` });
     await waitFor(() => evaluate('!!document.querySelector(".files-card [aria-label=全选]")'));
     assert.equal(await evaluate(`document.querySelector('input[webkitdirectory]').webkitdirectory && document.querySelector('[aria-label=上传文件夹]').getBoundingClientRect().right <= document.querySelector('.files-card').getBoundingClientRect().right`), true);
+    const metadata = await evaluate(`(() => {
+      const times = [...document.querySelectorAll('.file-main time')];
+      return {
+        iso: times.map(time => time.dateTime),
+        visible: times.every(time => time.getClientRects().length > 0 && time.getBoundingClientRect().width > 0),
+        hiddenHashes: document.querySelectorAll('.file-hash').length === 0,
+        fits: [...document.querySelectorAll('.file-main')].every(main => main.scrollWidth <= main.clientWidth + 1),
+      };
+    })()`);
+    assert.deepEqual(metadata.iso.sort(), ['2026-12-12T06:30:01.000Z', '2026-12-13T06:32:08.000Z']);
+    assert.ok(metadata.visible && metadata.hiddenHashes && metadata.fits, `${width}: upload time or compact metadata`);
+    if (width === 320 && process.env.FILEBRIDGE_NARROW_SHOT) {
+      const shot = await send('Page.captureScreenshot', { format: 'png' });
+      await fs.writeFile(process.env.FILEBRIDGE_NARROW_SHOT, Buffer.from(shot.data, 'base64'), { flag: 'wx' });
+    }
+    if (width === 320 || width === 390 || width === 900 || width === 1440) {
+      await evaluate('window.setShowHashes(true)');
+      await waitFor(() => evaluate('document.querySelectorAll(".file-hash").length === 2'));
+      assert.equal(await evaluate(`document.querySelector('.file-hash').title.startsWith('SHA-256: ') && document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.file-main')].every(main => main.scrollWidth <= main.clientWidth + 1)`), true, `${width}: opt-in hash layout`);
+      if (width === 390 && process.env.FILEBRIDGE_HASH_SHOT) {
+        await sleep(200);
+        const shot = await send('Page.captureScreenshot', { format: 'png' });
+        await fs.writeFile(process.env.FILEBRIDGE_HASH_SHOT, Buffer.from(shot.data, 'base64'), { flag: 'wx' });
+      }
+      if (width === 1440 && process.env.FILEBRIDGE_HASH_DESKTOP_SHOT) {
+        await sleep(200);
+        const shot = await send('Page.captureScreenshot', { format: 'png' });
+        await fs.writeFile(process.env.FILEBRIDGE_HASH_DESKTOP_SHOT, Buffer.from(shot.data, 'base64'), { flag: 'wx' });
+      }
+      await evaluate('window.setShowHashes(false)');
+      await waitFor(() => evaluate('document.querySelectorAll(".file-hash").length === 0'));
+      console.log(`FILE_METADATA_OK width=${width} time visible, hashes opt-in`);
+    }
     await click('.files-card [aria-label=全选]');
     const result = await evaluate(`(() => {
       const box = (selector) => document.querySelector(selector).getBoundingClientRect();
@@ -348,17 +394,38 @@ try {
   assert.deepEqual(uploaded.map(f => f.relativePath).sort(), ['项目资料/图纸/说明.txt', '项目资料/样本/说明.txt']);
   assert.ok(uploaded[0].folderId && uploaded[0].folderId === uploaded[1].folderId && uploaded[0].folderCount === 2);
   assert.notEqual(uploaded[0].sha256, uploaded[1].sha256);
+  const folderIso = new Date(Math.max(...uploaded.map(file => file.createdAt))).toISOString();
+  assert.equal(await evaluate(`document.querySelector('.folder-group time')?.dateTime`), folderIso, 'folder group uses latest member upload time');
+  assert.equal(await evaluate(`document.querySelectorAll('.folder-member time').length`), 0, 'folder members do not repeat upload time');
+  assert.equal(await evaluate(`document.querySelectorAll('.file-hash').length`), 0, 'folder hashes hidden by default');
   for (const width of [320, 390, 900, 1440]) {
     await send('Emulation.setDeviceMetricsOverride', { width, height: 680, deviceScaleFactor: 1, mobile: width < 900 });
     assert.ok(await evaluate(`document.documentElement.scrollWidth <= innerWidth && document.querySelector('.folder-group').scrollWidth <= document.querySelector('.folder-group').clientWidth`), `${width}: folder overflow`);
     const minFolderControl = width < 900 ? 44 : 32;
     assert.ok(await evaluate(`document.querySelector('.folder-group-toggle').getBoundingClientRect().height >= ${minFolderControl} && document.querySelector('.folder-group-select').getBoundingClientRect().height >= ${minFolderControl}`), `${width}: folder controls too small`);
+    const folderMeta = await evaluate(`(() => {
+      const group = document.querySelector('.folder-group');
+      const toggle = group.querySelector('.folder-group-toggle');
+      const time = group.querySelector('time');
+      return {
+        visible: !!time && time.getClientRects().length > 0 && time.getBoundingClientRect().width > 0,
+        fits: !!time && time.getBoundingClientRect().right <= toggle.getBoundingClientRect().right + 1,
+      };
+    })()`);
+    assert.ok(folderMeta.visible && folderMeta.fits, `${width}: top-level folder time`);
     if (process.env.FILEBRIDGE_FOLDER_SHOT && [390, 1440].includes(width)) {
       await sleep(350);
       const shot = await send('Page.captureScreenshot', { format: 'png' });
       await fs.writeFile(`${process.env.FILEBRIDGE_FOLDER_SHOT}-${width}.png`, Buffer.from(shot.data, 'base64'), { flag: 'wx' });
     }
   }
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 680, deviceScaleFactor: 1, mobile: true });
+  await evaluate('window.setShowHashes(true)');
+  await waitFor(() => evaluate('document.querySelectorAll(".folder-member .file-hash").length === 2'));
+  assert.equal(await evaluate(`document.querySelectorAll('.folder-group .file-hash').length === 0 && document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.folder-member .file-main')].every(main => main.scrollWidth <= main.clientWidth + 1)`), true, 'folder hashes opt-in without overflow');
+  await evaluate('window.setShowHashes(false)');
+  await waitFor(() => evaluate('document.querySelectorAll(".file-hash").length === 0'));
+  console.log('FOLDER_METADATA_OK one top-level time, member hashes opt-in');
   await click('.folder-group-select');
   await waitFor(() => evaluate(`document.querySelectorAll('.file-select:checked').length === 2`));
   await click('.folder-group-toggle');
@@ -369,6 +436,27 @@ try {
   await waitFor(() => evaluate(`document.querySelectorAll('.file-select:checked').length === 0`));
   console.log('FOLDER_PICKER_OK directory, confirmation, collapse, expansion, group selection');
   await checkClipboardUI({ send, evaluate, click, waitFor, sentTexts, sharedText, toggles, port: server.address().port });
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/settings` });
+  await waitFor(() => evaluate('!!document.querySelector("#show-file-hashes")'));
+  assert.equal(await evaluate('document.querySelector("#show-file-hashes").checked'), false, 'hash display is opt-in');
+  assert.equal(await evaluate('document.querySelector(".settings-choice").getBoundingClientRect().height >= 44'), true, 'setting touch target');
+  await click('#show-file-hashes');
+  await waitFor(() => evaluate('document.querySelector("#show-file-hashes").checked && localStorage.getItem("filebridge_show_file_hashes") === "true"'));
+  if (process.env.FILEBRIDGE_SETTINGS_SHOT) {
+    await sleep(300);
+    let shot = await send('Page.captureScreenshot', { format: 'png' });
+    await fs.writeFile(`${process.env.FILEBRIDGE_SETTINGS_SHOT}-390.png`, Buffer.from(shot.data, 'base64'), { flag: 'wx' });
+  }
+  await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  if (process.env.FILEBRIDGE_SETTINGS_SHOT) {
+    await sleep(200);
+    const shot = await send('Page.captureScreenshot', { format: 'png' });
+    await fs.writeFile(`${process.env.FILEBRIDGE_SETTINGS_SHOT}-1440.png`, Buffer.from(shot.data, 'base64'), { flag: 'wx' });
+  }
+  await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/` });
+  await waitFor(() => evaluate('document.querySelectorAll(".file-hash").length === 2'));
+  console.log('FILE_HASH_PREFERENCE_OK hidden by default, persisted opt-in');
 } finally {
   if (send) {
     await Promise.race([send('Browser.close').catch(() => {}), sleep(1000)]);

@@ -1,7 +1,8 @@
 import { Fragment, useMemo, useRef, useState } from 'react';
 
 import type { HubFile } from '../features/files/types';
-import { formatBytes } from '../lib/format';
+import { hashPreview, latestUploadTime } from '../features/files/fileListDisplay';
+import { formatBytes, formatUploadTime } from '../lib/format';
 import { Icon } from './Icon';
 
 export interface FileListRow {
@@ -26,6 +27,7 @@ interface FileListCardProps {
   batchSaving: boolean;
   batchDeleting: boolean;
   savedPaths: Record<string, string>;
+  showHashes: boolean;
   onSelectFiles: (files: FileList | File[]) => void;
   folderEnabled: boolean;
   uploading: boolean;
@@ -50,6 +52,16 @@ function fileExtension(name: string): string {
   const dot = name.lastIndexOf('.');
   const ext = dot >= 0 ? name.slice(dot + 1).toLowerCase() : '';
   return ext ? ext.slice(0, 4).toUpperCase() : 'FILE';
+}
+
+function UploadTime({ value }: { value: number }) {
+  const label = formatUploadTime(value);
+  if (!label) return null;
+  return (
+    <time dateTime={new Date(value).toISOString()} title={`上传时间：${label}`} aria-label={`上传时间 ${label}`}>
+      {label}
+    </time>
+  );
 }
 
 // Keep an interleaved upload together, without merging two folders with the same name.
@@ -83,6 +95,7 @@ export function FileListCard({
   batchSaving,
   batchDeleting,
   savedPaths,
+  showHashes,
   onSelectFiles,
   folderEnabled,
   uploading,
@@ -265,6 +278,8 @@ export function FileListCard({
             const folderExpanded = Boolean(file.folderId && expandedFolders.has(file.folderId));
             const groupSelected = members.length > 0 && members.every(row => selectedIds.has(row.item.id));
             const folderName = file.relativePath?.split('/')[0] || file.name;
+            const folderUploadTime = latestUploadTime(members.map(member => member.item));
+            const hash = hashPreview(file.sha256, showHashes);
             return (
             <Fragment key={key}>
             {members.length > 0 && file.folderId && (
@@ -280,10 +295,15 @@ export function FileListCard({
                   })}>
                   <Icon name="chevron-down" size={14} className="folder-group-chevron" />
                   <Icon name="folder" size={16} />
-                  <strong title={folderName}>{folderName}</strong>
-                  <span className="folder-group-meta">
-                    {members.length === file.folderCount ? `${members.length} 个文件` : `已有 ${members.length}/${file.folderCount} 个`}
-                    {' · '}{formatBytes(members.reduce((sum, member) => sum + member.item.size, 0))}
+                  <span className="folder-group-main">
+                    <strong title={folderName}>{folderName}</strong>
+                    <span className="folder-group-meta">
+                      <span className="folder-group-stats">
+                        {members.length === file.folderCount ? `${members.length} 个文件` : `已有 ${members.length}/${file.folderCount} 个`}
+                        {' · '}{formatBytes(members.reduce((sum, member) => sum + member.item.size, 0))}
+                      </span>
+                      {folderUploadTime !== null && <UploadTime value={folderUploadTime} />}
+                    </span>
                   </span>
                 </button>
                 <button type="button" className="btn btn-small btn-ghost folder-group-select" disabled={batchDisabled}
@@ -312,8 +332,15 @@ export function FileListCard({
                 <div className="file-main" title={file.relativePath || file.name}>
                   <div className="file-name">{file.name}</div>
                   {file.relativePath && <div className="file-status folder-parent">{file.relativePath.slice(0, -file.name.length - 1)}</div>}
-                  <div className="file-status">
-                    {formatBytes(file.size)} · SHA-256 {file.sha256.slice(0, 10)}…
+                  <div className="file-status file-meta">
+                    {!file.folderId && <UploadTime value={file.createdAt} />}
+                    <span>{formatBytes(file.size)}</span>
+                    {hash && (
+                      <span className="file-hash" title={`SHA-256: ${file.sha256}`}>
+                        <span className="file-hash-label">SHA-256</span>
+                        <span className="file-hash-value">{hash}</span>
+                      </span>
+                    )}
                   </div>
                 </div>
                 <div className="file-actions">

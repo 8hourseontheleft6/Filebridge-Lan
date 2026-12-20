@@ -6,9 +6,11 @@ import { BrandMark } from './BrandMark';
 
 interface SettingsPanelProps {
   onClose: () => void;
+  showHashes: boolean;
+  onShowHashesChange: (value: boolean) => void;
 }
 
-export function SettingsPanel({ onClose }: SettingsPanelProps) {
+export function SettingsPanel({ onClose, showHashes, onShowHashesChange }: SettingsPanelProps) {
   const settings = useSettings();
   const [aboutOpen, setAboutOpen] = useState(false);
   const { desktop, draft, busy, message, error } = settings;
@@ -81,12 +83,33 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
         )}
       </article>
 
+      <article className="card settings-section">
+        <div className="card-head">
+          <div>
+            <h2>文件列表</h2>
+            <p>选择文件条目中显示的附加信息。</p>
+          </div>
+        </div>
+        <label className="settings-choice" htmlFor="show-file-hashes">
+          <input
+            id="show-file-hashes"
+            type="checkbox"
+            checked={showHashes}
+            onChange={(event) => onShowHashesChange(event.target.checked)}
+          />
+          <span className="settings-choice-copy">
+            <strong>显示 SHA-256 哈希</strong>
+            <small>默认隐藏。打开后在文件大小后显示前 10 位摘要，仍保持列表紧凑。</small>
+          </span>
+        </label>
+      </article>
+
       <article className="card about-card settings-about">
         <div className="about-head">
           <BrandMark variant="app" size={38} className="about-mark" />
           <div>
             <strong>Filebridge-Lan</strong>
-            <span>版本 1.7.0 Preview 1</span>
+            <span>版本 1.7.0 Preview 2</span>
           </div>
           <button
             type="button"

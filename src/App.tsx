@@ -10,6 +10,7 @@ import { BrandMark } from './components/BrandMark';
 import { isRelayHosted, parseRelayHash } from './features/relay/relayApi';
 import { isTauriHost } from './platform/runtime';
 import { useNetworkGate } from './features/network/useNetworkGate';
+import { useFileListPreferences } from './features/files/useFileListPreferences';
 
 type TransferMode = 'lan' | 'relay';
 type AppView = 'transfer' | 'settings';
@@ -50,6 +51,7 @@ export default function App() {
   const relayOnly = isRelayHosted();
   const desktopApp = isTauriHost();
   const gate = useNetworkGate({ desktop: desktopApp });
+  const { showHashes, setShowHashes } = useFileListPreferences();
   const [mode, setMode] = useState<TransferMode>(relayOnly ? 'relay' : 'lan');
   const activeMode: TransferMode = relayOnly ? 'relay' : mode;
 
@@ -236,7 +238,7 @@ export default function App() {
         </nav>
 
         <div className="sidebar-foot">
-          <span className="sidebar-version">v1.7.0 Preview 1</span>
+          <span className="sidebar-version">v1.7.0 Preview 2</span>
           {!desktopApp && <span className="sidebar-mode">浏览器访问</span>}
         </div>
       </aside>
@@ -245,7 +247,7 @@ export default function App() {
         <header className="topbar">
           <div>
             <h1 className={view === 'settings' ? 'settings-title' : undefined}>{view === 'settings' ? '设置' : activeMode === 'lan' ? '文件传输' : '跨网络中继'}</h1>
-            {view === 'settings' && <p className="topbar-subtitle">下载目录与应用信息。</p>}
+            {view === 'settings' && <p className="topbar-subtitle">下载目录、文件列表与应用信息。</p>}
             {view !== 'settings' && activeMode === 'relay' && (
               <p className="topbar-subtitle">自建 HTTPS Relay，端到端加密的跨网络传输。</p>
             )}
@@ -272,11 +274,16 @@ export default function App() {
 
         <main className="main home-main">
           {view === 'settings' ? (
-            <SettingsPanel onClose={() => setView('transfer')} />
+            <SettingsPanel
+              onClose={() => setView('transfer')}
+              showHashes={showHashes}
+              onShowHashesChange={setShowHashes}
+            />
           ) : activeMode === 'lan' ? (
             <HttpTransfer
               lanService={gate.lanServiceStatus}
               networkBlocked={Boolean(gate.networkStatus && !gate.networkStatus.compliant)}
+              showHashes={showHashes}
             />
           ) : (
             <RelayTransfer />
