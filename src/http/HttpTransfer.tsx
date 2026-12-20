@@ -12,6 +12,7 @@ import { folderManifest } from '../features/uploads/folderService';
 import { useDownloadController } from '../features/downloads/useDownloadController';
 import type { ActiveDownload } from '../features/downloads/types';
 import { useHubConnection } from '../features/connection/useHubConnection';
+import type { PeerSession } from '../features/connection/usePeerConnect';
 import type { LiveUpload } from '../features/connection/types';
 import { JoinQr } from '../components/JoinQr';
 import { InfoTip } from '../components/InfoTip';
@@ -62,15 +63,18 @@ export function HttpTransfer({ lanService = null, networkBlocked = false, showHa
   const [pairingOpen, setPairingOpen] = useState(false);
   const [refreshSpinning, setRefreshSpinning] = useState(false);
   const refreshSpinTimerRef = useRef<number | null>(null);
-  const [peerFrame, setPeerFrame] = useState<NearbyPeer | null>(null);
+  const [peerFrame, setPeerFrame] = useState<{ peer: NearbyPeer; token: string; expiresAt: number } | null>(null);
+  const [peerInvalidation, setPeerInvalidation] = useState<{ peerId: string; nonce: number } | null>(null);
   const [peerState, setPeerState] = useState<'waiting' | 'connected'>('waiting');
   const [peerSaving, setPeerSaving] = useState('');
   const peerFrameRef = useRef<HTMLIFrameElement>(null);
+  const peerAuthExpiredRef = useRef(false);
   const selectingPeer = useRef(false);
   const localBrowser = window.location.hostname === 'localhost'
     || window.location.hostname === '127.0.0.1'
     || window.location.hostname === '::1';
   const peerConnect = new URLSearchParams(window.location.search).get('connect') === '1';
+  const managedPeer = new URLSearchParams(window.location.search).get('managed') === '1';
   const nativePeerBatch = peerConnect && window.parent !== window;
   const autoConnect = peerConnect
     || (!desktop && !localBrowser);
@@ -132,12 +136,65 @@ export function HttpTransfer({ lanService = null, networkBlocked = false, showHa
     setToast({ text: '主机已允许连接', kind: 'success' });
   }, [session.acceptConnectedToken]);
 
-  const openPeer = useCallback(async (peer: NearbyPeer) => {
+  useEffect(() => {
+    if (!managedPeer || window.parent === window) return;
+    const allowedParents = new Set([
+      'http://tauri.localhost',
+      'https://tauri.localhost',
+      'tauri://localhost',
+      'http://localhost:5173',
+      'http://127.0.0.1:5173',
+      'http://[::1]:5173',
+    ]);
+    const announceReady = () => {
+      try {
+        window.parent.postMessage({ type: 'filebridge-peer-ready' }, '*');
+      } catch {
+        // Parent notification is only a timing hint; onLoad also delivers the token.
+      }
+    };
+    announceReady();
+    window.addEventListener('load', announceReady);
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== window.parent) return;
+      if (!allowedParents.has(event.origin)) return;
+      if (event.data?.type !== 'filebridge-peer-token') return;
+      if (typeof event.data.token !== 'string' || !event.data.token) return;
+      handleConnectToken(
+        event.data.token,
+        typeof event.data.expiresAt === 'number' ? event.data.expiresAt : Date.now() + 60_000,
+      );
+    };
+    window.addEventListener('message', onMessage);
+    return () => {
+      window.removeEventListener('load', announceReady);
+      window.removeEventListener('message', onMessage);
+    };
+  }, [handleConnectToken, managedPeer]);
+
+  useEffect(() => {
+    if (!managedPeer || window.parent === window) return;
+    if (token) {
+      peerAuthExpiredRef.current = false;
+      return;
+    }
+    if (!sessionReady || !codeError || peerAuthExpiredRef.current) return;
+    peerAuthExpiredRef.current = true;
+    try {
+      window.parent.postMessage({ type: 'filebridge-peer-auth-expired' }, '*');
+    } catch {
+      // The parent can still close the frame manually.
+    }
+  }, [codeError, managedPeer, sessionReady, token]);
+
+  const openPeer = useCallback(async (peer: NearbyPeer, session: PeerSession) => {
     if (selectingPeer.current) return;
     selectingPeer.current = true;
     try {
       const target = await tauri.setPeerDownloadTarget(peer.id);
-      setPeerFrame(target);
+      if (target) {
+        setPeerFrame({ peer: target, token: session.token, expiresAt: session.expiresAt });
+      }
     } catch (reason) {
       setToast({ text: String(reason), kind: 'error' });
     } finally {
@@ -180,17 +237,25 @@ export function HttpTransfer({ lanService = null, networkBlocked = false, showHa
   useEffect(() => {
     if (!peerFrame) return;
     setPeerState('waiting');
-    const expectedOrigin = new URL(peerFrame.url).origin;
+    const expectedOrigin = new URL(peerFrame.peer.url).origin;
     const onMessage = (event: MessageEvent) => {
       if (event.source !== peerFrameRef.current?.contentWindow) return;
       if (event.origin !== expectedOrigin) return;
       if (event.data && event.data.type === 'filebridge-peer-connected') {
         setPeerState('connected');
+      } else if (event.data && event.data.type === 'filebridge-peer-auth-expired') {
+        setPeerInvalidation({ peerId: peerFrame.peer.id, nonce: Date.now() });
+        closePeer();
+      } else if (event.data && event.data.type === 'filebridge-peer-ready') {
+        peerFrameRef.current?.contentWindow?.postMessage(
+          { type: 'filebridge-peer-token', token: peerFrame.token, expiresAt: peerFrame.expiresAt },
+          expectedOrigin,
+        );
       }
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [peerFrame]);
+  }, [closePeer, peerFrame]);
 
   const uploadsState = useUploadController({
     token,
@@ -749,6 +814,19 @@ export function HttpTransfer({ lanService = null, networkBlocked = false, showHa
   }
 
   if (!token) {
+    if (managedPeer) {
+      return (
+        <div className="lan-dashboard">
+          <article className="card loading-card">
+            <span className="loading-dot" />
+            <div>
+              <h2>正在进入已批准连接</h2>
+              <p>正在把本机认证收到的短期授权交给连接页面。</p>
+            </div>
+          </article>
+        </div>
+      );
+    }
     return (
       <div className="lan-dashboard">
         <div className="dashboard-grid single">
@@ -929,9 +1007,11 @@ export function HttpTransfer({ lanService = null, networkBlocked = false, showHa
         </article>
 
         <NearbyComputers
-          onConnect={(peer) => void openPeer(peer)}
-          activePeerId={peerFrame?.id}
+          onConnect={(peer, session) => void openPeer(peer, session)}
+          activePeerId={peerFrame?.peer.id}
           activeState={peerState}
+          enabled={!publicPaused && !serviceUnavailable}
+          invalidateSession={peerInvalidation}
         />
 
         <ClipboardPanel
@@ -960,8 +1040,8 @@ export function HttpTransfer({ lanService = null, networkBlocked = false, showHa
         <div className="peer-frame-overlay">
           <header className="peer-frame-head">
             <div>
-              <strong>正在连接 {peerFrame.name}</strong>
-              <span>{peerFrame.ip}:{peerFrame.port}</span>
+              <strong>已连接 {peerFrame.peer.name}</strong>
+              <span>{peerFrame.peer.ip}:{peerFrame.peer.port}</span>
             </div>
             <button type="button" className="btn btn-ghost btn-small" onClick={closePeer}>
               关闭
@@ -971,8 +1051,18 @@ export function HttpTransfer({ lanService = null, networkBlocked = false, showHa
           <iframe
             ref={peerFrameRef}
             className="peer-frame"
-            src={`${peerFrame.url}?connect=1`}
-            title={`连接 ${peerFrame.name}`}
+            src={`${peerFrame.peer.url}?connect=1&managed=1`}
+            title={`连接 ${peerFrame.peer.name}`}
+            onLoad={() => {
+              try {
+                peerFrameRef.current?.contentWindow?.postMessage(
+                  { type: 'filebridge-peer-token', token: peerFrame.token, expiresAt: peerFrame.expiresAt },
+                  new URL(peerFrame.peer.url).origin,
+                );
+              } catch {
+                // The iframe's ready message retries the hand-off.
+              }
+            }}
           />
         </div>
       )}

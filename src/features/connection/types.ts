@@ -9,6 +9,9 @@ export type {
 export type {
   DiscoveryPeer as NearbyPeer,
   DiscoveryStatus,
+  DevicePublicIdentity,
+  PeerConnectResult,
+  TrustedDevice,
 } from '../../platform/tauri';
 
 /** Phases of an outgoing "request host approval" flow. */

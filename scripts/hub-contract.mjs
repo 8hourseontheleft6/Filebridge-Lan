@@ -16,6 +16,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import yauzl from 'yauzl';
+import * as deviceCrypto from '../server/hub/identity.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
@@ -329,6 +330,7 @@ async function runContract(hub) {
   expectStatus(lateDecision, 410, 'decision after expiry');
 
   // --- clipboard
+  await checkDeviceAutoConnect(hub);
   const clipboard = await request(hub.base, '/api/clipboard', { headers: auth });
   expectStatus(clipboard, 200, 'clipboard get');
   assert.equal(clipboard.json.enabled, true);
@@ -554,6 +556,291 @@ async function runContract(hub) {
   expectStatus(await poll(phone), 401, 'rotation revokes inbox token');
   const newPhone = { Authorization: `Bearer ${await pair(hub)}` };
   assert.deepEqual((await poll(newPhone)).json.offers, [], 'new pairing does not reuse old inbox');
+}
+
+function makeContractDevice(privateKey) {
+  const key = privateKey || crypto.generateKeyPairSync('ed25519').privateKey;
+  const publicKey = crypto.createPublicKey(key);
+  const spki = publicKey.export({ format: 'der', type: 'spki' });
+  const raw = spki.subarray(spki.length - 32);
+  const identity = {
+    version: 1,
+    algorithm: 'ed25519',
+    publicKey: deviceCrypto.b64(raw),
+    fingerprint: deviceCrypto.fingerprintBytes(raw),
+  };
+  return {
+    identity,
+    sign: (message) => crypto.sign(null, Buffer.from(message, 'utf8'), key).toString('base64url'),
+  };
+}
+
+async function makeChallenge(hub, client) {
+  const clientNonce = deviceCrypto.b64(crypto.randomBytes(32));
+  const clientEphemeral = deviceCrypto.generateX25519();
+  const response = await jsonRequest(hub.base, '/api/identity/challenge', {
+    body: {
+      protocol: 1,
+      clientIdentity: client.identity,
+      clientNonce,
+      clientEphemeralPublicKey: clientEphemeral.publicKeyB64,
+    },
+  });
+  expectStatus(response, 201, 'identity challenge');
+  const hostIdentity = response.json.hostIdentity;
+  const hostNonce = response.json.hostNonce;
+  const hostEphemeral = response.json.hostEphemeralPublicKey;
+  const hello = deviceCrypto.helloTranscript(
+    hostIdentity,
+    client.identity,
+    clientNonce,
+    hostNonce,
+    clientEphemeral.publicKeyB64,
+    hostEphemeral,
+  );
+  assert.equal(deviceCrypto.verifySignature(hostIdentity, hello, response.json.hostSignature), true);
+  const proof = deviceCrypto.clientProofTranscript(
+    hostIdentity,
+    client.identity,
+    clientNonce,
+    hostNonce,
+    clientEphemeral.publicKeyB64,
+    hostEphemeral,
+  );
+  return {
+    challengeId: response.json.challengeId,
+    hostIdentity,
+    clientNonce,
+    hostNonce,
+    clientEphemeral,
+    hostEphemeral,
+    proof,
+  };
+}
+
+async function checkDeviceAutoConnect(hub) {
+  const label = hub.kind;
+  const check = (condition, message) => assert.ok(condition, `${label}: ${message}`);
+  const client = makeContractDevice();
+  const hostIdentity = await request(hub.base, '/api/identity');
+  expectStatus(hostIdentity, 200, 'host identity');
+  deviceCrypto.validatePublicIdentity(hostIdentity.json);
+
+  const untrustedChallenge = await makeChallenge(hub, client);
+  const untrustedProof = client.sign(untrustedChallenge.proof);
+  const untrustedAuto = await jsonRequest(hub.base, '/api/connect/auto', {
+    body: {
+      protocol: 1,
+      challengeId: untrustedChallenge.challengeId,
+      clientSignature: untrustedProof,
+    },
+  });
+  expectStatus(untrustedAuto, 403, 'auto connect before trust');
+  assert.equal(untrustedAuto.json.code, 'not_trusted');
+  const replayUntrusted = await jsonRequest(hub.base, '/api/connect/auto', {
+    body: {
+      protocol: 1,
+      challengeId: untrustedChallenge.challengeId,
+      clientSignature: untrustedProof,
+    },
+  });
+  expectStatus(replayUntrusted, 404, 'auto connect challenge replay');
+
+  const invalidChallenge = await makeChallenge(hub, client);
+  const invalidAuto = await jsonRequest(hub.base, '/api/connect/auto', {
+    body: {
+      protocol: 1,
+      challengeId: invalidChallenge.challengeId,
+      clientSignature: client.sign('wrong transcript'),
+    },
+  });
+  expectStatus(invalidAuto, 401, 'auto connect invalid signature');
+
+  const manualChallenge = await makeChallenge(hub, client);
+  const manualTranscript = deviceCrypto.connectRequestTranscript(
+    manualChallenge.hostIdentity,
+    client.identity,
+    manualChallenge.clientNonce,
+    manualChallenge.hostNonce,
+    manualChallenge.clientEphemeral.publicKeyB64,
+    manualChallenge.hostEphemeral,
+    'contract-desktop',
+  );
+  const created = await jsonRequest(hub.base, '/api/connect/requests', {
+    body: {
+      name: 'contract-desktop',
+      challengeId: manualChallenge.challengeId,
+      clientSignature: client.sign(manualTranscript),
+    },
+  });
+  expectStatus(created, 201, 'identity-bound connect request');
+  const pending = await request(hub.base, '/api/connect/requests');
+  expectStatus(pending, 200, 'identity pending list');
+  const entry = pending.json.requests.find((item) => item.id === created.json.requestId);
+  check(Boolean(entry), 'identity request appears in pending list');
+  assert.equal(entry.identity.fingerprint, client.identity.fingerprint);
+  assert.equal(entry.canRemember, true);
+  check(!pending.text.includes(created.json.requestSecret), 'pending list hides secret');
+
+  const approved = await jsonRequest(
+    hub.base,
+    `/api/connect/requests/${created.json.requestId}/decision`,
+    { body: { approve: true, remember: true } },
+  );
+  expectStatus(approved, 200, 'approve and remember device');
+  const status = await request(hub.base, `/api/connect/requests/${created.json.requestId}`, {
+    headers: { 'X-Connect-Secret': created.json.requestSecret },
+  });
+  expectStatus(status, 200, 'identity approved status');
+  assert.equal(status.json.status, 'approved');
+  assert.equal(status.json.remembered, true);
+  assert.equal(status.json.hostIdentity.fingerprint, hostIdentity.json.fingerprint);
+  assert.equal(deviceCrypto.verifySignature(
+    hostIdentity.json,
+    deviceCrypto.approvedTranscript(
+      hostIdentity.json,
+      client.identity,
+      created.json.requestId,
+      true,
+      deviceCrypto.tokenHash(status.json.token),
+      status.json.expiresAt,
+    ),
+    status.json.hostSignature,
+  ), true, 'approved host signature');
+
+  const trusted = await request(hub.base, '/api/trust/devices');
+  expectStatus(trusted, 200, 'trusted device list');
+  const record = trusted.json.find((item) => item.fingerprint === client.identity.fingerprint);
+  check(Boolean(record), 'remembered device is stored');
+  assert.equal(record.autoConnect, true);
+
+  const disabledUpdate = await jsonRequest(
+    hub.base,
+    `/api/trust/devices/${client.identity.fingerprint}`,
+    { body: { autoConnect: false } },
+  );
+  expectStatus(disabledUpdate, 200, 'disable auto connect');
+  assert.equal(disabledUpdate.json.autoConnect, false);
+  const disabledChallenge = await makeChallenge(hub, client);
+  const disabledAuto = await jsonRequest(hub.base, '/api/connect/auto', {
+    body: {
+      protocol: 1,
+      challengeId: disabledChallenge.challengeId,
+      clientSignature: client.sign(disabledChallenge.proof),
+    },
+  });
+  expectStatus(disabledAuto, 403, 'auto connect while disabled');
+  assert.equal(disabledAuto.json.code, 'auto_connect_disabled');
+
+  const enabledUpdate = await jsonRequest(
+    hub.base,
+    `/api/trust/devices/${client.identity.fingerprint}`,
+    { body: { name: 'Contract PC', autoConnect: true } },
+  );
+  expectStatus(enabledUpdate, 200, 'enable auto connect');
+  assert.equal(enabledUpdate.json.name, 'Contract PC');
+
+  const settingsBefore = await request(hub.base, '/api/trust/settings');
+  expectStatus(settingsBefore, 200, 'trust settings get');
+  assert.equal(settingsBefore.json.autoConnectEnabled, true);
+  const disabledGlobal = await jsonRequest(hub.base, '/api/trust/settings', {
+    body: { enabled: false },
+  });
+  expectStatus(disabledGlobal, 200, 'disable global auto connect');
+  assert.equal(disabledGlobal.json.autoConnectEnabled, false);
+  const globalChallenge = await makeChallenge(hub, client);
+  const globalDisabledAuto = await jsonRequest(hub.base, '/api/connect/auto', {
+    body: {
+      protocol: 1,
+      challengeId: globalChallenge.challengeId,
+      clientSignature: client.sign(globalChallenge.proof),
+    },
+  });
+  expectStatus(globalDisabledAuto, 403, 'auto connect while globally disabled');
+  assert.equal(globalDisabledAuto.json.code, 'auto_connect_disabled');
+  const enabledGlobal = await jsonRequest(hub.base, '/api/trust/settings', {
+    body: { enabled: true },
+  });
+  expectStatus(enabledGlobal, 200, 'enable global auto connect');
+  assert.equal(enabledGlobal.json.autoConnectEnabled, true);
+
+  const autoChallenge = await makeChallenge(hub, client);
+  const autoResponse = await jsonRequest(hub.base, '/api/connect/auto', {
+    body: {
+      protocol: 1,
+      challengeId: autoChallenge.challengeId,
+      clientSignature: client.sign(autoChallenge.proof),
+    },
+  });
+  expectStatus(autoResponse, 200, 'auto connect trusted device');
+  assert.equal(autoResponse.json.protocol, 1);
+  const resultTranscript = deviceCrypto.autoResultTranscript(
+    hostIdentity.json,
+    client.identity,
+    autoChallenge.clientNonce,
+    autoChallenge.hostNonce,
+    autoChallenge.clientEphemeral.publicKeyB64,
+    autoChallenge.hostEphemeral,
+    autoResponse.json.nonce,
+    autoResponse.json.ciphertext,
+  );
+  assert.equal(deviceCrypto.verifySignature(
+    hostIdentity.json,
+    resultTranscript,
+    autoResponse.json.hostSignature,
+  ), true, 'auto result host signature');
+  const hostEphemeralRaw = deviceCrypto.decodeB64Exact(autoChallenge.hostEphemeral, 32);
+  const shared = crypto.diffieHellman({
+    privateKey: autoChallenge.clientEphemeral.privateKey,
+    publicKey: deviceCrypto.x25519PublicKey(hostEphemeralRaw),
+  });
+  const key = deviceCrypto.deriveSessionKey(
+    shared,
+    hostIdentity.json,
+    client.identity,
+    autoChallenge.clientNonce,
+    autoChallenge.hostNonce,
+    autoChallenge.clientEphemeral.publicKeyB64,
+    autoChallenge.hostEphemeral,
+  );
+  const decrypted = deviceCrypto.decryptSessionToken(
+    key,
+    autoChallenge.proof,
+    autoResponse.json.ciphertext,
+    autoResponse.json.nonce,
+  );
+  check(decrypted.expiresAt > Date.now(), 'auto token has future expiry');
+  expectStatus(await request(hub.base, '/api/files', {
+    headers: { Authorization: `Bearer ${decrypted.token}` },
+  }), 200, 'auto token authorizes files');
+  expectStatus(await jsonRequest(hub.base, '/api/connect/auto', {
+    body: {
+      protocol: 1,
+      challengeId: autoChallenge.challengeId,
+      clientSignature: client.sign(autoChallenge.proof),
+    },
+  }), 404, 'auto connect replay after success');
+
+  const forgotten = await request(
+    hub.base,
+    `/api/trust/devices/${client.identity.fingerprint}`,
+    { method: 'DELETE' },
+  );
+  expectStatus(forgotten, 204, 'forget trusted device');
+  expectStatus(await request(hub.base, '/api/files', {
+    headers: { Authorization: `Bearer ${decrypted.token}` },
+  }), 401, 'forget revokes device token');
+  const revokedChallenge = await makeChallenge(hub, client);
+  const revokedAuto = await jsonRequest(hub.base, '/api/connect/auto', {
+    body: {
+      protocol: 1,
+      challengeId: revokedChallenge.challengeId,
+      clientSignature: client.sign(revokedChallenge.proof),
+    },
+  });
+  expectStatus(revokedAuto, 403, 'forgotten device auto connect');
+  assert.equal(revokedAuto.json.code, 'not_trusted');
+  console.log(`DEVICE_AUTH_CONTRACT_OK ${label}`);
 }
 
 async function checkFolders(hub, headers) {

@@ -61,20 +61,36 @@ async fn authorized<'a>(
 ) -> ApiResult<tokio::sync::RwLockReadGuard<'a, Vec<TokenEntry>>> {
     let provided = bearer(headers)?;
     let tokens = state.inner.tokens.read().await;
-    if tokens
-        .iter()
-        .any(|entry| entry.expires_at > Instant::now() && constant_time_eq(&entry.token, provided))
-    {
+    let now = Instant::now();
+    if tokens.iter().any(|entry| {
+        entry.expires_at > now
+            && constant_time_eq(&entry.token, provided)
+            && entry
+                .device_fingerprint
+                .as_deref()
+                .map_or(true, |fingerprint| state.inner.identity.is_trusted(fingerprint))
+    }) {
         Ok(tokens)
     } else {
         Err(ApiError::new(StatusCode::UNAUTHORIZED, "未授权"))
     }
 }
 
-fn prune(boxes: &mut Inboxes, tokens: &[TokenEntry], now: Instant) {
+fn prune(
+    boxes: &mut Inboxes,
+    tokens: &[TokenEntry],
+    now: Instant,
+    identity: &crate::identity::IdentityState,
+) {
     let valid: HashSet<_> = tokens
         .iter()
-        .filter(|entry| entry.expires_at > now)
+        .filter(|entry| {
+            entry.expires_at > now
+                && entry
+                    .device_fingerprint
+                    .as_deref()
+                    .map_or(true, |fingerprint| identity.is_trusted(fingerprint))
+        })
         .map(|entry| entry.token.as_str())
         .collect();
     boxes.retain(|key, inbox| {
@@ -91,7 +107,7 @@ pub(super) async fn poll(State(state): State<HubState>, headers: HeaderMap) -> A
     let tokens = authorized(&state, &headers).await?;
     let mut boxes = state.inner.inboxes.lock().await;
     let now = Instant::now();
-    prune(&mut boxes, &tokens, now);
+    prune(&mut boxes, &tokens, now, &state.inner.identity);
     let key = bearer(&headers)?;
     if boxes.len() >= MAX_INBOXES && !boxes.contains_key(key) {
         return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "收件会话过多"));
@@ -140,7 +156,7 @@ pub(super) async fn recipients(
     let tokens = authorized(&state, &headers).await?;
     let mut boxes = state.inner.inboxes.lock().await;
     let now = Instant::now();
-    prune(&mut boxes, &tokens, now);
+    prune(&mut boxes, &tokens, now, &state.inner.identity);
     let result: Vec<_> = boxes
         .values()
         .filter(|inbox| inbox.online_until > now)
@@ -181,7 +197,7 @@ pub(super) async fn send(
     }
     let mut boxes = state.inner.inboxes.lock().await;
     let now = Instant::now();
-    prune(&mut boxes, &tokens, now);
+    prune(&mut boxes, &tokens, now, &state.inner.identity);
     let inbox = boxes
         .values_mut()
         .find(|inbox| inbox.recipient.id == recipient && inbox.online_until > now)
@@ -213,7 +229,7 @@ pub(super) async fn dismiss(
     let tokens = authorized(&state, &headers).await?;
     let id = canonical_id(&id).ok_or_else(|| ApiError::not_found("接口不存在"))?;
     let mut boxes = state.inner.inboxes.lock().await;
-    prune(&mut boxes, &tokens, Instant::now());
+    prune(&mut boxes, &tokens, Instant::now(), &state.inner.identity);
     if let Some(inbox) = boxes.get_mut(bearer(&headers)?) {
         inbox.offers.retain(|offer| offer.id != id);
     }

@@ -5,6 +5,7 @@
  * and (on the host) list and approve/deny pending requests.
  */
 import { API_BASE } from '../platform/runtime';
+import type { DevicePublicIdentity } from '../platform/tauri';
 import { ApiError, errorText, readServerError } from './errors';
 import { http } from './httpClient';
 
@@ -28,6 +29,8 @@ export interface PendingConnectRequest {
   ip: string;
   createdAt: number;
   expiresAt: number;
+  identity?: DevicePublicIdentity;
+  canRemember?: boolean;
 }
 
 /** Device name shown to the host in the approval prompt. */
@@ -97,12 +100,13 @@ export async function listConnectRequests(base = API_BASE): Promise<PendingConne
 export async function decideConnectRequest(
   id: string,
   approve: boolean,
+  remember = false,
   base = API_BASE,
 ): Promise<void> {
   return call(() =>
     http.requestVoid(`${base}/api/connect/requests/${encodeURIComponent(id)}/decision`, {
       method: 'POST',
-      body: { approve },
+      body: { approve, remember: approve && remember },
       timeoutMs: 8000,
     }),
   );

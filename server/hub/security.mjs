@@ -87,17 +87,24 @@ export function requireToken(req, res, url) {
     return false;
   }
   const now = Date.now();
-  for (const [stored, expiresAt] of state.tokens) {
-    if (expiresAt <= now) state.tokens.delete(stored);
+  for (const [stored, entry] of state.tokens) {
+    if (!entry || entry.expiresAt <= now
+      || (entry.deviceFingerprint && !state.trust?.isTrusted(entry.deviceFingerprint))) {
+      state.tokens.delete(stored);
+    }
   }
-  let authorized = false;
-  for (const stored of state.tokens.keys()) {
-    if (secureEqual(stored, token)) authorized = true;
-  }
+  const authorized = [...state.tokens.keys()].some((stored) => secureEqual(stored, token));
   if (!authorized) {
     sendJson(res, 401, { error: '未授权' });
     return false;
   }
+  return true;
+}
+
+export function isTokenActive(token, now = Date.now()) {
+  const entry = state.tokens.get(token);
+  if (!entry || entry.expiresAt <= now) return false;
+  if (entry.deviceFingerprint && !state.trust?.isTrusted(entry.deviceFingerprint)) return false;
   return true;
 }
 
@@ -121,18 +128,21 @@ export function pairRateLimited(req) {
   return false;
 }
 
-export function issueToken() {
+export function issueToken(deviceFingerprint = null, ttlMs = TOKEN_TTL_MS) {
   const token = crypto.randomBytes(32).toString('base64url');
   const now = Date.now();
-  for (const [stored, expiresAt] of state.tokens) {
-    if (expiresAt <= now) state.tokens.delete(stored);
+  for (const [stored, entry] of state.tokens) {
+    if (!entry || entry.expiresAt <= now
+      || (entry.deviceFingerprint && !state.trust?.isTrusted(entry.deviceFingerprint))) {
+      state.tokens.delete(stored);
+    }
   }
   if (state.tokens.size >= 256) {
     const oldest = state.tokens.keys().next().value;
     if (oldest) state.tokens.delete(oldest);
   }
-  const expiresAt = now + TOKEN_TTL_MS;
-  state.tokens.set(token, expiresAt);
+  const expiresAt = now + ttlMs;
+  state.tokens.set(token, { expiresAt, deviceFingerprint });
   return { token, expiresAt };
 }
 

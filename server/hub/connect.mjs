@@ -11,6 +11,13 @@ import crypto from 'node:crypto';
 import { CONNECT_MAX_PENDING, CONNECT_TTL_MS, state } from './state.mjs';
 import { isLoopback, readJson, secureEqual, sendJson } from './http.mjs';
 import { issueToken } from './security.mjs';
+import { takeChallenge } from './device-auth.mjs';
+import {
+  approvedTranscript,
+  connectRequestTranscript,
+  tokenHash,
+  verifySignature,
+} from './identity.mjs';
 
 function connectRateLimited(req) {
   const ip = req.socket.remoteAddress || 'unknown';
@@ -76,14 +83,46 @@ export async function handleCreateConnectRequest(req, res) {
     return;
   }
   const now = Date.now();
+  const name = connectRequestName(body.name);
+  let clientIdentity = null;
+  const hasChallenge = body.challengeId !== undefined || body.clientSignature !== undefined;
+  if (hasChallenge) {
+    if (typeof body.challengeId !== 'string' || typeof body.clientSignature !== 'string') {
+      sendJson(res, 400, { error: '认证挑战参数不完整' });
+      return;
+    }
+    const taken = takeChallenge(body.challengeId);
+    if (!taken.challenge) {
+      sendJson(res, taken.status, { error: taken.error });
+      return;
+    }
+    const challenge = taken.challenge;
+    const transcript = connectRequestTranscript(
+      state.identity.publicIdentity,
+      challenge.clientIdentity,
+      challenge.clientNonce,
+      challenge.hostNonce,
+      challenge.clientEphemeral,
+      challenge.hostEphemeral,
+      name,
+    );
+    if (!verifySignature(challenge.clientIdentity, transcript, body.clientSignature)) {
+      sendJson(res, 401, { error: '设备身份校验失败' });
+      return;
+    }
+    clientIdentity = challenge.clientIdentity;
+  }
   const request = {
     id: crypto.randomUUID(),
     secret: crypto.randomBytes(32).toString('base64url'),
-    name: connectRequestName(body.name),
+    name,
     ip: req.socket.remoteAddress || 'unknown',
     createdAt: now,
     expiresAt: now + CONNECT_TTL_MS,
     status: 'pending',
+    clientIdentity,
+    remembered: false,
+    hostSignature: null,
   };
   state.connectRequests.set(request.id, request);
   sendJson(res, 201, {
@@ -105,17 +144,25 @@ export function handleListConnectRequests(req, res) {
       ip: request.ip,
       createdAt: request.createdAt,
       expiresAt: request.expiresAt,
+      identity: request.clientIdentity || undefined,
+      canRemember: Boolean(request.clientIdentity),
     })),
   });
 }
 
 function sendConnectStatus(res, request) {
   if (request.status === 'approved' && request.token) {
-    sendJson(res, 200, {
+    const payload = {
       status: 'approved',
       token: request.token,
       expiresAt: request.tokenExpiresAt,
-    });
+    };
+    if (request.clientIdentity) {
+      payload.hostIdentity = state.identity.publicIdentity;
+      payload.remembered = Boolean(request.remembered);
+      payload.hostSignature = request.hostSignature;
+    }
+    sendJson(res, 200, payload);
     return;
   }
   if (request.status === 'denied') {
@@ -165,7 +212,23 @@ export async function handleConnectDecision(req, res, id) {
     return;
   }
   if (body.approve === true) {
-    const issued = issueToken();
+    const remember = body.remember === true && Boolean(request.clientIdentity);
+    if (remember) {
+      state.trust.remember(request.clientIdentity, request.name, true);
+      state.trust.touchConnected(request.clientIdentity.fingerprint);
+    }
+    const issued = issueToken(request.clientIdentity?.fingerprint || null);
+    if (request.clientIdentity) {
+      request.remembered = remember;
+      request.hostSignature = state.identity.sign(approvedTranscript(
+        state.identity.publicIdentity,
+        request.clientIdentity,
+        request.id,
+        remember,
+        tokenHash(issued.token),
+        issued.expiresAt,
+      ));
+    }
     request.status = 'approved';
     request.token = issued.token;
     request.tokenExpiresAt = issued.expiresAt;

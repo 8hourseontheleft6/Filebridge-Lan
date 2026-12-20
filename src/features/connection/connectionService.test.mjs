@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
-import { getConnectStatus } from '../../api/connectionApi.ts';
+import { decideConnectRequest, getConnectStatus } from '../../api/connectionApi.ts';
 import {
   PENDING_KEY,
   clearPendingRequest,
@@ -183,6 +183,27 @@ test('requestSecret never appears in the status URL or logs', async () => {
     : headers?.['X-Connect-Secret'];
   assert.equal(secretHeader, 'top-secret-value');
   assert.equal(logged.join(' ').includes('top-secret-value'), false);
+});
+
+test('host decision sends remember only for an approved remembered desktop device', async () => {
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), body: JSON.parse(String(init?.body || '{}')) });
+    return new Response(JSON.stringify({ status: 'approved' }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  try {
+    await decideConnectRequest('req-42', true, true);
+    await decideConnectRequest('req-43', false, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+  assert.match(calls[0].url, /\/api\/connect\/requests\/req-42\/decision$/);
+  assert.deepEqual(calls[0].body, { approve: true, remember: true });
+  assert.deepEqual(calls[1].body, { approve: false, remember: false });
 });
 
 test('no source file prints connect secrets to the console', () => {

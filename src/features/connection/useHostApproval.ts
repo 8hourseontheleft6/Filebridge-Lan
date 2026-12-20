@@ -14,7 +14,7 @@ export interface HostApprovalController {
   enabled: boolean;
   request: PendingConnectRequest | null;
   busy: boolean;
-  decide(approve: boolean): Promise<void>;
+  decide(approve: boolean, remember?: boolean): Promise<void>;
 }
 
 export function useHostApproval(desktop: boolean, hostname: string): HostApprovalController {
@@ -42,13 +42,13 @@ export function useHostApproval(desktop: boolean, hostname: string): HostApprova
     };
   }, [enabled]);
 
-  const decide = useCallback(async (approve: boolean) => {
+  const decide = useCallback(async (approve: boolean, remember = false) => {
     const request = requests[0];
     if (!request || busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
     try {
-      await decideConnectRequest(request.id, approve);
+      await decideConnectRequest(request.id, approve, remember);
       setRequests((items) => items.filter((item) => item.id !== request.id));
     } catch {
       // 410/409 happens when the dialog outlives the request; the next poll fixes it.

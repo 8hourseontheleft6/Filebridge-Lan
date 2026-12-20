@@ -20,6 +20,7 @@ struct ServiceConfig {
     port: u16,
     data_dir: PathBuf,
     dist_dir: PathBuf,
+    identity: crate::identity::IdentityState,
 }
 
 struct LanRuntime {
@@ -62,9 +63,19 @@ pub struct LanServiceState {
 }
 
 impl LanServiceState {
-    pub fn new(port: u16, data_dir: PathBuf, dist_dir: PathBuf) -> Self {
+    pub fn new(
+        port: u16,
+        data_dir: PathBuf,
+        dist_dir: PathBuf,
+        identity: crate::identity::IdentityState,
+    ) -> Self {
         Self {
-            config: ServiceConfig { port, data_dir, dist_dir },
+            config: ServiceConfig {
+                port,
+                data_dir,
+                dist_dir,
+                identity,
+            },
             runtime: Arc::new(Mutex::new(None)),
             gate: Arc::new(Mutex::new(GateStatus {
                 gate: "starting".to_string(),
@@ -98,10 +109,19 @@ impl LanServiceState {
         let discovery = DiscoveryState::start(port, self.config.data_dir.clone())?;
         let data_dir = self.config.data_dir.clone();
         let dist_dir = self.config.dist_dir.clone();
+        let identity = self.config.identity.clone();
         let id = self.next_runtime_id.fetch_add(1, Ordering::Relaxed);
         let service = self.clone();
         let hub = tauri::async_runtime::spawn(async move {
-            if let Err(error) = crate::hub::serve_with_listener(tcp, port, data_dir, dist_dir).await {
+            if let Err(error) = crate::hub::serve_with_listener_and_identity(
+                tcp,
+                port,
+                data_dir,
+                dist_dir,
+                identity,
+            )
+            .await
+            {
                 service.mark_runtime_failed(
                     id,
                     format!("HTTP 服务启动失败：端口 {port} 可能已被占用：{error}"),
@@ -376,7 +396,8 @@ mod tests {
         std::fs::create_dir_all(&root).expect("temp dir");
         let occupied = std::net::TcpListener::bind(("0.0.0.0", 0)).expect("probe listener");
         let port = occupied.local_addr().expect("probe addr").port();
-        let state = LanServiceState::new(port, root.clone(), root.join("dist"));
+        let identity = crate::identity::IdentityState::load_or_create(&root).expect("identity");
+        let state = LanServiceState::new(port, root.clone(), root.join("dist"), identity);
         let error = state.start_runtime().expect_err("occupied TCP must fail");
         assert!(error.contains("TCP"), "unexpected error: {error}");
         assert!(!state.status().running);
@@ -401,7 +422,8 @@ mod tests {
         let tcp = std::net::TcpListener::bind(("0.0.0.0", 0)).expect("free tcp");
         let port = tcp.local_addr().expect("tcp addr").port();
         drop(tcp);
-        let state = LanServiceState::new(port, root.clone(), root.join("dist"));
+        let identity = crate::identity::IdentityState::load_or_create(&root).expect("identity");
+        let state = LanServiceState::new(port, root.clone(), root.join("dist"), identity);
         let error = state.start_runtime().expect_err("occupied UDP must fail");
         assert!(error.contains("UDP") || error.contains("发现"), "unexpected error: {error}");
         assert!(!state.status().running);

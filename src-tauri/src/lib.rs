@@ -3,8 +3,10 @@ pub mod clipboard;
 pub mod discovery;
 pub mod downloads;
 pub mod hub;
+pub mod identity;
 pub mod lan_service;
 pub mod network_profile;
+pub mod peer_connect;
 mod peer_downloads;
 pub mod single_instance;
 
@@ -111,6 +113,15 @@ pub fn run() {
             downloads::cancel_download,
             downloads::open_path,
             peer_downloads::set_peer_download_target,
+            peer_connect::identity_public_info,
+            peer_connect::list_trusted_devices,
+            peer_connect::get_auto_connect_enabled,
+            peer_connect::set_auto_connect_enabled,
+            peer_connect::update_trusted_device,
+            peer_connect::forget_trusted_device,
+            peer_connect::peer_auto_connect,
+            peer_connect::peer_connect_start,
+            peer_connect::peer_connect_poll,
             lan_service::lan_service_refresh,
             lan_service::lan_service_status,
             lan_service::discovery_peers,
@@ -128,7 +139,17 @@ pub fn run() {
                 .ok()
                 .and_then(|value| value.parse().ok())
                 .unwrap_or(42080);
-            let lan_service = lan_service::LanServiceState::new(port, data_dir.clone(), dist_dir);
+            let identity = identity::IdentityState::load_or_create(&data_dir).map_err(|error| {
+                Box::new(std::io::Error::other(error)) as Box<dyn std::error::Error>
+            })?;
+            app.manage(identity.clone());
+            app.manage(peer_connect::PeerConnectState::default());
+            let lan_service = lan_service::LanServiceState::new(
+                port,
+                data_dir.clone(),
+                dist_dir,
+                identity,
+            );
             lan_service.apply_startup();
             app.manage(lan_service);
             let default_download_dir = handle

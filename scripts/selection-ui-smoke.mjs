@@ -22,6 +22,7 @@ const assets = await build({
       import { SettingsPanel } from './src/components/SettingsPanel';
       import { BrowserInbox, InboxSender } from './src/components/BrowserInbox';
       import { ClipboardPanel } from './src/http/ClipboardPanel';
+      import { ConnectApproval } from './src/http/ConnectApproval';
       import { useDownloadController } from './src/features/downloads/useDownloadController';
       import { useUploadController } from './src/features/uploads/useUploadController';
       import { useFilesController } from './src/features/files/useFilesController';
@@ -78,6 +79,17 @@ const assets = await build({
             <SettingsPanel onClose={noop} showHashes={showHashes} onShowHashesChange={setShowHashes} />
           </main>;
         }
+        if (location.pathname === '/approval') {
+          const request = {
+            id: 'req-fixture', name: 'Office PC', ip: '192.168.2.9',
+            createdAt: Date.now(), expiresAt: Date.now() + 60_000,
+            canRemember: true,
+            identity: { version: 1, algorithm: 'ed25519', publicKey: 'fixture', fingerprint: '0123456789abcdef'.repeat(4) },
+          };
+          return <main style={{maxWidth: '700px', margin: '20px auto'}}>
+            <ConnectApproval request={request} busy={false} onDecision={(approve, remember) => { window.lastDecision = [approve, remember]; }} />
+          </main>;
+        }
         return <main style={{maxWidth: 'min(700px, calc(100% - 32px))', margin: '20px auto'}}>
           {online && (desktop ? (selected.size > 0 && <InboxSender token="test-token" fileIds={[...selected]} />)
             : <BrowserInbox token="test-token" download={saveSelected} />)}
@@ -101,12 +113,45 @@ const assets = await build({
   },
   plugins: [{ name: 'fixture-api-origin', setup(build) {
     build.onResolve({ filter: /platform\/tauri$/ }, () => ({ path: 'tauri', namespace: 'native-fixture' }));
-    build.onLoad({ filter: /.*/, namespace: 'native-fixture' }, () => ({ contents: `export const tauri = {
+    build.onLoad({ filter: /.*/, namespace: 'native-fixture' }, () => ({ contents: `
+      const trusted = [{
+        version: 1, fingerprint: '0123456789abcdef'.repeat(4), publicKey: 'fixture-public-key',
+        name: 'Office PC', pairedAt: Date.now() - 86_400_000, lastConnectedAt: null,
+        autoConnect: true, permissions: ['files'],
+      }];
+      let autoConnectEnabled = true;
+      window.trustUpdates = [];
+      window.autoConnectUpdates = [];
+      export const tauri = {
       clipboardReadText: async () => window.readNative ? window.readNative() : null,
       clipboardWriteText: async value => { window.nativeText = value; },
+      getDownloadDir: async () => 'C:\\\\Users\\\\fixture\\\\Downloads\\\\Filebridge-Lan',
+      defaultDownloadDir: async () => 'C:\\\\Users\\\\fixture\\\\Downloads',
+      setDownloadDir: async value => value,
+      pickDownloadDir: async current => current || null,
+      openDownloadDir: async () => {},
+      openExternal: async () => {},
+      listTrustedDevices: async () => trusted,
+      getAutoConnectEnabled: async () => autoConnectEnabled,
+      setAutoConnectEnabled: async enabled => {
+        autoConnectEnabled = enabled;
+        window.autoConnectUpdates.push(enabled);
+        return enabled;
+      },
+      updateTrustedDevice: async (fingerprint, patch) => {
+        const item = trusted.find(device => device.fingerprint === fingerprint);
+        Object.assign(item, patch);
+        window.trustUpdates.push({ fingerprint, ...patch });
+        return { ...item };
+      },
+      forgetTrustedDevice: async fingerprint => {
+        const index = trusted.findIndex(device => device.fingerprint === fingerprint);
+        if (index >= 0) trusted.splice(index, 1);
+        return index >= 0;
+      },
     };` }));
     build.onResolve({ filter: /platform\/runtime$/ }, () => ({ path: 'runtime', namespace: 'fixture' }));
-    build.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: 'export const API_BASE = ""; export const isTauriHost = () => false; export const isIosDevice = () => false;' }));
+    build.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: 'export const API_BASE = ""; export const isTauriHost = () => new URLSearchParams(location.search).has("tauri"); export const isIosDevice = () => false;' }));
   }}],
   jsx: 'automatic', bundle: true, outdir: 'out', write: false,
   loader: { '.woff2': 'dataurl', '.svg': 'dataurl', '.png': 'dataurl' },
@@ -457,6 +502,37 @@ try {
   await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/` });
   await waitFor(() => evaluate('document.querySelectorAll(".file-hash").length === 2'));
   console.log('FILE_HASH_PREFERENCE_OK hidden by default, persisted opt-in');
+
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 780, deviceScaleFactor: 1, mobile: true });
+  await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/approval?tauri` });
+  await waitFor(() => evaluate('!!document.querySelector(".approval-remember input")'));
+  assert.equal(await evaluate('document.querySelector(".approval-remember input").checked'), false, 'remember device is opt-in');
+  assert.ok(await evaluate('document.querySelector(".approval-card").scrollWidth <= document.querySelector(".approval-card").clientWidth'), 'approval modal fits 390px');
+  await click('.approval-remember input');
+  await click('.approval-actions .btn-primary');
+  assert.deepEqual(await evaluate('window.lastDecision'), [true, true], 'approval passes explicit remember choice');
+  console.log('APPROVAL_REMEMBER_UI_OK opt-in checkbox and explicit host decision');
+
+  await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/settings?tauri` });
+  await waitFor(() => evaluate('!!document.querySelector(".trusted-row")'));
+  assert.equal(await evaluate('document.querySelector(".trusted-main strong").textContent'), 'Office PC');
+  assert.equal(await evaluate('document.querySelector("#auto-connect-enabled").checked'), true);
+  await click('#auto-connect-enabled');
+  await waitFor(() => evaluate('window.autoConnectUpdates[0] === false'));
+  assert.equal(await evaluate('document.querySelector(".trusted-toggle input").checked'), true);
+  await click('.trusted-toggle input');
+  await waitFor(() => evaluate('window.trustUpdates.some(item => item.autoConnect === false)'));
+  for (const width of [390, 1440]) {
+    await send('Emulation.setDeviceMetricsOverride', { width, height: 780, deviceScaleFactor: 1, mobile: width < 900 });
+    assert.ok(await evaluate(`(() => {
+      const row = document.querySelector('.trusted-row');
+      const card = row.closest('.settings-section');
+      return document.documentElement.scrollWidth <= innerWidth
+        && row.scrollWidth <= row.clientWidth + 1
+        && [...row.querySelectorAll('button, input')].every(item => item.getBoundingClientRect().right <= card.getBoundingClientRect().right + 1);
+    })()`), `${width}: trusted settings layout`);
+  }
+  console.log('TRUSTED_DEVICES_UI_OK list, auto-connect toggle, responsive layout');
 } finally {
   if (send) {
     await Promise.race([send('Browser.close').catch(() => {}), sleep(1000)]);

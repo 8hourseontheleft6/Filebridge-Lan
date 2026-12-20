@@ -1,19 +1,34 @@
+import { useEffect } from 'react';
 import { isTauriHost } from '../platform/runtime';
 import { usePresenceList } from '../lib/usePresence';
 import { Icon } from '../components/Icon';
 import { useNearbyComputers } from '../features/connection/useNearbyComputers';
+import { usePeerConnect, type PeerSession } from '../features/connection/usePeerConnect';
 import type { NearbyPeer } from '../features/connection/types';
 
 interface NearbyComputersProps {
-  onConnect: (peer: NearbyPeer) => void;
+  onConnect: (peer: NearbyPeer, session: PeerSession) => void;
   activePeerId?: string | null;
   activeState?: 'waiting' | 'connected';
+  enabled?: boolean;
+  invalidateSession?: { peerId: string; nonce: number } | null;
 }
 
-export function NearbyComputers({ onConnect, activePeerId = null, activeState = 'waiting' }: NearbyComputersProps) {
+export function NearbyComputers({
+  onConnect,
+  activePeerId = null,
+  activeState = 'waiting',
+  enabled = true,
+  invalidateSession = null,
+}: NearbyComputersProps) {
   const desktop = isTauriHost();
   const controller = useNearbyComputers(desktop);
+  const peerConnect = usePeerConnect(desktop && enabled, controller.peers, onConnect);
   const peerRows = usePresenceList(controller.peers, (peer) => peer.id);
+
+  useEffect(() => {
+    if (invalidateSession) peerConnect.invalidate(invalidateSession.peerId);
+  }, [invalidateSession, peerConnect.invalidate]);
 
   if (!desktop) return null;
 
@@ -61,31 +76,57 @@ export function NearbyComputers({ onConnect, activePeerId = null, activeState = 
         </div>
       ) : (
         <div className="nearby-list">
-          {peerRows.map(({ key, item: peer, leaving }) => (
-            <div className={`reveal${leaving ? ' is-leaving' : ''}`} key={key} aria-hidden={leaving || undefined}>
-              <div className="nearby-row">
-                <span className="nearby-icon" aria-hidden><Icon name="device" size={16} /></span>
-                <div className="nearby-main">
-                  <strong>{peer.name}</strong>
-                  <span>{peer.ip}:{peer.port} · v{peer.version}</span>
+          {peerRows.map(({ key, item: peer, leaving }) => {
+            const session = peerConnect.sessions[peer.id];
+            const ready = Boolean(session && session.expiresAt > Date.now() + 5_000);
+            return (
+              <div className={`reveal${leaving ? ' is-leaving' : ''}`} key={key} aria-hidden={leaving || undefined}>
+                <div className="nearby-row">
+                  <span className="nearby-icon" aria-hidden><Icon name="device" size={16} /></span>
+                  <div className="nearby-main">
+                    <strong>{peer.name}</strong>
+                    <span>{peer.ip}:{peer.port} · v{peer.version}</span>
+                  </div>
+                  {activePeerId === peer.id ? (
+                    <span className={`nearby-state ${activeState}`}>
+                      {activeState === 'connected' ? '已连接' : '等待确认…'}
+                    </span>
+                  ) : peerConnect.pendingPeerId === peer.id ? (
+                    <span className="nearby-state waiting">等待确认…</span>
+                  ) : (
+                    <>
+                      {ready && session && (
+                        <span className="nearby-auto-badge">
+                          {session.automatic ? '已自动连接' : session.remembered ? '已匹配' : '已连接'}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-small"
+                        onClick={() => {
+                          if (ready && session) onConnect(peer, session);
+                          else void peerConnect.connect(peer);
+                        }}
+                        disabled={peerConnect.connectingPeerId === peer.id}
+                      >
+                        {peerConnect.connectingPeerId === peer.id ? '连接中…' : ready ? '打开' : '连接'}
+                      </button>
+                    </>
+                  )}
                 </div>
-                {activePeerId === peer.id ? (
-                  <span className={`nearby-state ${activeState}`}>
-                    {activeState === 'connected' ? '已连接' : '等待确认…'}
-                  </span>
-                ) : (
-                  <button type="button" className="btn btn-primary btn-small" onClick={() => onConnect(peer)}>
-                    连接
-                  </button>
-                )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
       {!controller.scanning && !serviceError && currentError && (
         <p className="nearby-warning">当前发现错误：{currentError}</p>
+      )}
+      {peerConnect.error && (
+        <p className="nearby-warning nearby-connect-error" role="status">
+          {peerConnect.error}
+        </p>
       )}
     </article>
   );

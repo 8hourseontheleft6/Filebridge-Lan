@@ -15,14 +15,22 @@
 
 import http from 'node:http';
 
-import { DATA_DIR, HOST, PORT } from './hub/state.mjs';
+import { DATA_DIR, HOST, PORT, state } from './hub/state.mjs';
 import { log, sendJson } from './hub/http.mjs';
 import { primaryIps } from './hub/network.mjs';
 import { ensureDirs, loadMeta } from './hub/files.mjs';
 import { route } from './hub/router.mjs';
+import {
+  DeviceIdentity,
+  TrustedDeviceStore,
+  loadAutoConnectEnabled,
+} from './hub/identity.mjs';
 
 async function main() {
   await ensureDirs();
+  state.identity = DeviceIdentity.loadOrCreate(DATA_DIR);
+  state.trust = new TrustedDeviceStore(DATA_DIR);
+  state.autoConnectEnabled = loadAutoConnectEnabled(DATA_DIR);
   await loadMeta();
 
   const server = http.createServer((req, res) => {

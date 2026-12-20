@@ -1,7 +1,7 @@
 /** Foreground browser notifications tied to paired sessions. No file copies. */
 import { randomUUID } from 'node:crypto';
 import { isLoopback, readJson, sendJson } from './http.mjs';
-import { requireToken } from './security.mjs';
+import { isTokenActive, requireToken } from './security.mjs';
 import { state } from './state.mjs';
 
 const ONLINE_MS = 15_000;
@@ -13,7 +13,7 @@ const FILE_ID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 function prune(now) {
   for (const [key, box] of state.inboxes) {
     box.offers = box.offers.filter((offer) => offer.expiresAt > now);
-    if (!(state.tokens.get(key) > now) || (box.onlineUntil <= now && box.offers.length === 0)) {
+    if (!isTokenActive(key, now) || (box.onlineUntil <= now && box.offers.length === 0)) {
       state.inboxes.delete(key);
     }
   }

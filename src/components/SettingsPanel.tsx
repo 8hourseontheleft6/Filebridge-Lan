@@ -3,6 +3,8 @@ import { useSettings } from '../features/settings/useSettings';
 import { InfoTip } from './InfoTip';
 import { Icon } from './Icon';
 import { BrandMark } from './BrandMark';
+import { useTrustedDevices } from '../features/connection/useTrustedDevices';
+import { shortFingerprint, trustedDeviceMeta } from '../features/connection/trustService';
 
 interface SettingsPanelProps {
   onClose: () => void;
@@ -12,6 +14,7 @@ interface SettingsPanelProps {
 
 export function SettingsPanel({ onClose, showHashes, onShowHashesChange }: SettingsPanelProps) {
   const settings = useSettings();
+  const trusted = useTrustedDevices(settings.desktop);
   const [aboutOpen, setAboutOpen] = useState(false);
   const { desktop, draft, busy, message, error } = settings;
 
@@ -104,12 +107,106 @@ export function SettingsPanel({ onClose, showHashes, onShowHashesChange }: Setti
         </label>
       </article>
 
+      <article className="card settings-section">
+        <div className="card-head">
+          <div>
+            <h2>已匹配设备</h2>
+            <p>主机明确批准并选择记住的电脑；自动连接可逐台关闭或立即忘记。</p>
+          </div>
+          {settings.desktop && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon-round"
+              aria-label="刷新已匹配设备"
+              title="刷新"
+              onClick={() => void trusted.refresh()}
+              disabled={trusted.loading}
+            >
+              <Icon name="refresh" size={14} />
+            </button>
+          )}
+        </div>
+        {settings.desktop && (
+          <label className="settings-choice trusted-global-choice" htmlFor="auto-connect-enabled">
+            <input
+              id="auto-connect-enabled"
+              type="checkbox"
+              checked={trusted.autoConnectEnabled}
+              disabled={trusted.busyFingerprint === '*'}
+              onChange={(event) => void trusted.setAutoConnectEnabled(event.target.checked)}
+            />
+            <span className="settings-choice-copy">
+              <strong>启用自动连接</strong>
+              <small>关闭后，所有已匹配电脑都回到主机显式批准；下方逐台开关仍会保留。</small>
+            </span>
+          </label>
+        )}
+        {!settings.desktop ? (
+          <p className="hint">已匹配设备使用桌面客户端的本地设备密钥；浏览器页面不保存长期身份。</p>
+        ) : trusted.loading && trusted.devices.length === 0 ? (
+          <div className="nearby-empty"><span className="loading-dot" /><span>正在读取已匹配设备…</span></div>
+        ) : trusted.devices.length === 0 ? (
+          <p className="hint">还没有已匹配设备。另一台电脑请求连接时，勾选“记住此设备”后会出现在这里。</p>
+        ) : (
+          <div className="trusted-list">
+            {trusted.devices.map((device) => {
+              const busy = trusted.busyFingerprint === device.fingerprint;
+              return (
+                <div className="trusted-row" key={device.fingerprint}>
+                  <span className="trusted-icon" aria-hidden><Icon name="device" size={16} /></span>
+                  <div className="trusted-main">
+                    <strong>{device.name}</strong>
+                    <span>
+                      指纹 {shortFingerprint(device.fingerprint)} · {trustedDeviceMeta(device)}
+                    </span>
+                  </div>
+                  <div className="trusted-actions">
+                    <label className="trusted-toggle">
+                      <input
+                        type="checkbox"
+                        checked={device.autoConnect}
+                        disabled={busy}
+                        onChange={(event) => void trusted.setAutoConnect(device.fingerprint, event.target.checked)}
+                      />
+                      <span>自动连接</span>
+                    </label>
+                    <button
+                      type="button"
+                      className="btn btn-small"
+                      disabled={busy}
+                      onClick={() => {
+                        const next = window.prompt('给这台已匹配设备命名', device.name);
+                        if (next?.trim()) void trusted.rename(device.fingerprint, next);
+                      }}
+                    >
+                      重命名
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-small btn-danger-ghost"
+                      disabled={busy}
+                      onClick={() => {
+                        if (!window.confirm(`忘记「${device.name}」？本机发给该设备的短期授权会立即失效。`)) return;
+                        void trusted.forget(device.fingerprint);
+                      }}
+                    >
+                      忘记
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {trusted.error && <p className="modal-message error" role="alert"><Icon name="alert" size={14} /> {trusted.error}</p>}
+      </article>
+
       <article className="card about-card settings-about">
         <div className="about-head">
           <BrandMark variant="app" size={38} className="about-mark" />
           <div>
             <strong>Filebridge-Lan</strong>
-            <span>版本 1.7.0 Preview 2</span>
+            <span>版本 1.7.0 Preview 3</span>
           </div>
           <button
             type="button"

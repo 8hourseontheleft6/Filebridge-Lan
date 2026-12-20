@@ -238,7 +238,7 @@ export default function App() {
         </nav>
 
         <div className="sidebar-foot">
-          <span className="sidebar-version">v1.7.0 Preview 2</span>
+          <span className="sidebar-version">v1.7.0 Preview 3</span>
           {!desktopApp && <span className="sidebar-mode">浏览器访问</span>}
         </div>
       </aside>

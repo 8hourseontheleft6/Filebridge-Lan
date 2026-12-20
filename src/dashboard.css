@@ -4652,3 +4652,166 @@ input {
   font-size: 0.78rem;
   line-height: 1.5;
 }
+
+/* Approval: remembering a desktop identity is an explicit opt-in. */
+.approval-remember {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 14px 0 0;
+  padding: 10px 11px;
+  border: 1px solid #dce8f7;
+  border-radius: 10px;
+  background: #f7faff;
+  text-align: left;
+  cursor: pointer;
+}
+
+.approval-remember input {
+  flex: 0 0 auto;
+  width: 17px;
+  height: 17px;
+  margin: 2px 0 0;
+  accent-color: var(--primary-strong);
+}
+
+.approval-remember span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.approval-remember strong {
+  color: var(--text);
+  font-size: 0.78rem;
+}
+
+.approval-remember small {
+  color: var(--text-dim);
+  font-size: 0.68rem;
+  line-height: 1.45;
+}
+
+/* Trusted devices: compact rows that wrap cleanly in settings. */
+.trusted-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.trusted-global-choice {
+  margin-bottom: 10px;
+  padding: 9px 11px;
+  border: 1px solid #e1eaf6;
+  border-radius: 10px;
+  background: #f8fbff;
+}
+
+.trusted-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px 10px;
+  padding: 9px 2px;
+  border-bottom: 1px solid #edf1f7;
+}
+
+.trusted-row:last-child {
+  border-bottom: 0;
+  padding-bottom: 2px;
+}
+
+.trusted-icon {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: #edf4ff;
+  color: var(--primary-strong);
+}
+
+.trusted-main {
+  flex: 1 1 170px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.trusted-main strong {
+  color: var(--text);
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.trusted-main span {
+  color: var(--text-dim);
+  font-size: 0.68rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.trusted-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.trusted-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #4d5b70;
+  font-size: 0.72rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.trusted-toggle input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--primary-strong);
+}
+
+.btn-danger-ghost {
+  color: #a44f4f;
+  border-color: #efd8d8;
+  background: #fffafa;
+}
+
+.btn-danger-ghost:hover:not(:disabled) {
+  border-color: #e6bfbf;
+  background: #fff2f2;
+}
+
+/* Nearby: distinguish an already authenticated peer from a fresh request. */
+.nearby-auto-badge {
+  flex: 0 0 auto;
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: #e8f7ed;
+  color: #2e7d4f;
+  font-size: 0.62rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.nearby-connect-error {
+  color: #9a5555;
+}
+
+@media (max-width: 640px) {
+  .trusted-actions {
+    width: 100%;
+    margin-left: 40px;
+  }
+
+  .trusted-toggle {
+    margin-right: auto;
+  }
+}

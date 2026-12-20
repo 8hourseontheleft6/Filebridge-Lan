@@ -77,11 +77,13 @@ pub struct HubState {
 struct TokenEntry {
     token: String,
     expires_at: Instant,
+    device_fingerprint: Option<String>,
 }
 
 struct HubInner {
     port: u16,
     local_ips: Vec<String>,
+    identity: crate::identity::IdentityState,
     files_dir: PathBuf,
     meta_dir: PathBuf,
     tmp_dir: PathBuf,
@@ -96,6 +98,9 @@ struct HubInner {
     connect_requests: Mutex<HashMap<String, ConnectRequest>>,
     connect_failures: Mutex<HashMap<IpAddr, (u32, Instant)>>,
     connect_global: Mutex<(u32, Instant)>,
+    auth_challenges: Mutex<HashMap<String, device_auth::AuthChallenge>>,
+    auth_requests: Mutex<HashMap<IpAddr, (u32, Instant)>>,
+    auth_global: Mutex<(u32, Instant)>,
     chunk_diags: Mutex<VecDeque<ChunkDiag>>,
     clipboard: Mutex<ClipboardInner>,
     clipboard_limiter: Mutex<ClipboardLimiter>,
@@ -328,6 +333,17 @@ impl HubState {
 }
 
 pub async fn new(port: u16, data_dir: PathBuf, dist_dir: PathBuf) -> std::io::Result<HubState> {
+    let identity = crate::identity::IdentityState::load_or_create(&data_dir)
+        .map_err(std::io::Error::other)?;
+    new_with_identity(port, data_dir, dist_dir, identity).await
+}
+
+pub async fn new_with_identity(
+    port: u16,
+    data_dir: PathBuf,
+    dist_dir: PathBuf,
+    identity: crate::identity::IdentityState,
+) -> std::io::Result<HubState> {
     let files_dir = data_dir.join("files");
     let meta_dir = data_dir.join("meta");
     let tmp_dir = data_dir.join("tmp");
@@ -367,6 +383,7 @@ pub async fn new(port: u16, data_dir: PathBuf, dist_dir: PathBuf) -> std::io::Re
         inner: Arc::new(HubInner {
             port,
             local_ips,
+            identity,
             files_dir,
             meta_dir,
             tmp_dir,
@@ -381,6 +398,9 @@ pub async fn new(port: u16, data_dir: PathBuf, dist_dir: PathBuf) -> std::io::Re
             connect_requests: Mutex::new(HashMap::new()),
             connect_failures: Mutex::new(HashMap::new()),
             connect_global: Mutex::new((0, Instant::now())),
+            auth_challenges: Mutex::new(HashMap::new()),
+            auth_requests: Mutex::new(HashMap::new()),
+            auth_global: Mutex::new((0, Instant::now())),
             chunk_diags: Mutex::new(VecDeque::new()),
             clipboard: Mutex::new(ClipboardInner::default()),
             clipboard_limiter: Mutex::new(ClipboardLimiter {
@@ -424,6 +444,7 @@ fn now_millis() -> u64 {
 mod auth;
 mod clipboard;
 mod connect;
+mod device_auth;
 mod events;
 mod files;
 mod folders;
@@ -435,6 +456,11 @@ mod uploads;
 use auth::{generate_session_code, get_session, pair, require_token, rotate_session, security_guard};
 use clipboard::{clipboard_clear, clipboard_enable, clipboard_get, clipboard_post};
 use connect::{connect_request_status, create_connect_request, decide_connect_request, list_connect_requests, ConnectRequest};
+use device_auth::{
+    auto_connect, create_challenge, forget_trusted_device, get_identity,
+    get_trust_settings, list_trusted_devices, update_trust_settings,
+    update_trusted_device,
+};
 use events::sse_events;
 use files::{delete_file, download, list_files};
 use uploads::{cancel_upload_chunk, upload, upload_chunk, upload_chunk_status};
@@ -469,6 +495,8 @@ pub fn router(state: HubState) -> Router {
 
     let api = Router::new()
         .route("/info", get(get_info))
+        .route("/identity", get(get_identity))
+        .route("/identity/challenge", post(create_challenge))
         .route("/session", get(get_session))
         .route("/session/rotate", post(rotate_session))
         .route("/pair", post(pair))
@@ -479,6 +507,16 @@ pub fn router(state: HubState) -> Router {
         .route("/connect/requests", get(list_connect_requests).post(create_connect_request))
         .route("/connect/requests/{id}", get(connect_request_status))
         .route("/connect/requests/{id}/decision", post(decide_connect_request))
+        .route("/connect/auto", post(auto_connect))
+        .route(
+            "/trust/settings",
+            get(get_trust_settings).post(update_trust_settings),
+        )
+        .route("/trust/devices", get(list_trusted_devices))
+        .route(
+            "/trust/devices/{fingerprint}",
+            post(update_trusted_device).delete(forget_trusted_device),
+        )
         .merge(protected)
         .fallback(api_not_found);
 
@@ -491,7 +529,9 @@ pub fn router(state: HubState) -> Router {
 
 pub async fn serve(port: u16, data_dir: PathBuf, dist_dir: PathBuf) -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
-    serve_listener(listener, port, data_dir, dist_dir).await
+    let identity = crate::identity::IdentityState::load_or_create(&data_dir)
+        .map_err(anyhow::Error::msg)?;
+    serve_listener(listener, port, data_dir, dist_dir, identity).await
 }
 
 pub async fn serve_with_listener(
@@ -500,9 +540,21 @@ pub async fn serve_with_listener(
     data_dir: PathBuf,
     dist_dir: PathBuf,
 ) -> anyhow::Result<()> {
+    let identity = crate::identity::IdentityState::load_or_create(&data_dir)
+        .map_err(anyhow::Error::msg)?;
+    serve_with_listener_and_identity(listener, port, data_dir, dist_dir, identity).await
+}
+
+pub async fn serve_with_listener_and_identity(
+    listener: std::net::TcpListener,
+    port: u16,
+    data_dir: PathBuf,
+    dist_dir: PathBuf,
+    identity: crate::identity::IdentityState,
+) -> anyhow::Result<()> {
     listener.set_nonblocking(true)?;
     let listener = tokio::net::TcpListener::from_std(listener)?;
-    serve_listener(listener, port, data_dir, dist_dir).await
+    serve_listener(listener, port, data_dir, dist_dir, identity).await
 }
 
 async fn serve_listener(
@@ -510,8 +562,9 @@ async fn serve_listener(
     port: u16,
     data_dir: PathBuf,
     dist_dir: PathBuf,
+    identity: crate::identity::IdentityState,
 ) -> anyhow::Result<()> {
-    let state = new(port, data_dir, dist_dir).await?;
+    let state = new_with_identity(port, data_dir, dist_dir, identity).await?;
     let app = router(state);
     let addr = listener.local_addr()?;
     hub_log!("[hub] HTTP Hub 启动于 http://{addr}");
@@ -674,7 +727,7 @@ mod tests {
             .join(format!(".filebridge-clipboard-rate-{}", Uuid::new_v4()));
         let state = new(0, root.clone(), root.join("dist")).await.expect("hub state");
         let loopback = ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 0)));
-        clipboard_enable(
+        let _ = clipboard_enable(
             State(state.clone()),
             loopback,
             Json(ClipboardToggle { enabled: true }),
@@ -710,7 +763,7 @@ mod tests {
         let state = new(0, root.clone(), root.join("dist")).await.expect("hub state");
         let loopback = ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 0)));
         let remote = ConnectInfo(SocketAddr::from(([192, 0, 2, 44], 0)));
-        clipboard_enable(State(state.clone()), loopback, Json(ClipboardToggle { enabled: true }))
+        let _ = clipboard_enable(State(state.clone()), loopback, Json(ClipboardToggle { enabled: true }))
             .await
             .expect("enable");
 

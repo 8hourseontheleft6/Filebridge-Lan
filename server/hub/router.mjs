@@ -22,6 +22,16 @@ import {
   handleListConnectRequests,
 } from './connect.mjs';
 import {
+  handleAutoConnect,
+  handleCreateChallenge,
+  handleForgetTrustedDevice,
+  handleGetIdentity,
+  handleListTrustedDevices,
+  handleGetTrustSettings,
+  handleUpdateTrustSettings,
+  handleUpdateTrustedDevice,
+} from './device-auth.mjs';
+import {
   handleClipboardDelete,
   handleClipboardEnabled,
   handleClipboardGet,
@@ -61,6 +71,16 @@ export async function route(req, res) {
     return;
   }
 
+  if (pathname === '/api/identity' && req.method === 'GET') {
+    handleGetIdentity(req, res);
+    return;
+  }
+
+  if (pathname === '/api/identity/challenge' && req.method === 'POST') {
+    await handleCreateChallenge(req, res);
+    return;
+  }
+
   if (pathname === '/api/connect/requests' && req.method === 'POST') {
     await handleCreateConnectRequest(req, res);
     return;
@@ -81,6 +101,38 @@ export async function route(req, res) {
   if (decisionMatch && req.method === 'POST') {
     await handleConnectDecision(req, res, decisionMatch[1]);
     return;
+  }
+
+  if (pathname === '/api/connect/auto' && req.method === 'POST') {
+    await handleAutoConnect(req, res);
+    return;
+  }
+
+  if (pathname === '/api/trust/devices' && req.method === 'GET') {
+    handleListTrustedDevices(req, res);
+    return;
+  }
+
+  if (pathname === '/api/trust/settings' && req.method === 'GET') {
+    handleGetTrustSettings(req, res);
+    return;
+  }
+
+  if (pathname === '/api/trust/settings' && req.method === 'POST') {
+    await handleUpdateTrustSettings(req, res);
+    return;
+  }
+
+  const trustMatch = /^\/api\/trust\/devices\/([a-f0-9]{64})$/i.exec(pathname);
+  if (trustMatch) {
+    if (req.method === 'POST') {
+      await handleUpdateTrustedDevice(req, res, trustMatch[1]);
+      return;
+    }
+    if (req.method === 'DELETE') {
+      handleForgetTrustedDevice(req, res, trustMatch[1]);
+      return;
+    }
   }
 
   if (pathname === '/api/session' && req.method === 'GET') {

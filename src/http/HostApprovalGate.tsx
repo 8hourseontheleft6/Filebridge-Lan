@@ -15,7 +15,7 @@ export function HostApprovalGate() {
     <ConnectApproval
       request={controller.request}
       busy={controller.busy}
-      onDecision={(approve) => { void controller.decide(approve); }}
+      onDecision={(approve, remember) => { void controller.decide(approve, remember); }}
     />
   );
 }

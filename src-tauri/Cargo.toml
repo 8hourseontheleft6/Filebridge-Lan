@@ -1,6 +1,6 @@
 [package]
 name = "filebridge-lan"
-version = "1.7.0-preview.2"
+version = "1.7.0-preview.3"
 description = "Filebridge-Lan：局域网文件传输（Tauri 桌面端）"
 authors = ["Filebridge-Lan contributors"]
 license = "MIT"
@@ -26,6 +26,12 @@ tokio-util = { version = "0.7", features = ["io", "compat"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
 futures-util = "0.3"
 sha2 = "0.10"
+aes-gcm = "0.10"
+base64 = "0.22"
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+hkdf = "0.12"
+rand_core = { version = "0.6", features = ["getrandom"] }
+x25519-dalek = { version = "2", features = ["static_secrets"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "stream"] }
 tempfile = "3"
 uuid = { version = "1", features = ["v4"] }
@@ -39,6 +45,7 @@ rfd = "0.15"
 windows = { version = "0.61.3", features = [
     "Win32_Foundation",
     "Win32_Networking_NetworkListManager",
+    "Win32_Security_Cryptography",
     "Win32_System_Com",
     "Win32_System_Ole",
     "Win32_System_Variant",

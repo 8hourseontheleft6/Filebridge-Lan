@@ -1,6 +1,6 @@
 # Filebridge-Lan 架构
 
-> 1.6.2-preview.3 现状：局域网 HTTP Hub + 配对码/bearer token + 分块续传 + 文字同步；跨网络加密中继为实验性。WebRTC 房间已移除。
+> 1.7.0-preview.3 现状：局域网 HTTP Hub + 配对码/bearer token + 分块续传 + 文字同步 + 已匹配电脑自动连接；跨网络加密中继为实验性。WebRTC 房间已移除。
 
 ## 局域网
 
@@ -21,6 +21,10 @@ Rust axum Hub (:42080)
    ├─ /api/clipboard      token 校验 → 文字同步读/写/清空
    ├─ /api/clipboard/enabled  token + 仅 loopback → 开关文字同步
    ├─ /api/connect/requests   连接请求（创建/查询/主机批准）
+   ├─ /api/identity          公开设备公钥与指纹
+   ├─ /api/identity/challenge 一次性自动认证挑战
+   ├─ /api/connect/auto      已匹配设备签名认证与加密短期 token
+   ├─ /api/trust/devices     loopback 信任记录列表/更新/忘记
    └─ dist/              静态页面（SPA）
    │
    ▼
@@ -157,5 +161,8 @@ UI 组件 → Feature Hook/Controller → Application Service
 - 前端“附近电脑”卡片轮询 Tauri `discovery_peers`，点击后在应用内嵌入目标 Hub 页面
 - 浏览器路径直接打开目标 Hub 地址，通过“请求主机允许”发起同一连接请求
 - Node/Rust 共用连接请求协议：创建请求、查询状态、主机批准/拒绝、签发 token
+- 每台安装客户端持有 Ed25519 设备密钥；Windows 私钥用 DPAPI 保护，信任记录按公钥指纹保存
+- 自动连接采用一次性挑战、双向签名、临时 X25519 ECDH 与 AES-256-GCM 加密短期 token；未匹配或旧主机回退手动批准
+- 详细说明见 [AUTO-CONNECT.md](./AUTO-CONNECT.md)
 - 主机确认只在 loopback 接口读取和处理
 - 发现失败、无 UDP、AP 隔离时保留 IP/二维码/手动配对码回退

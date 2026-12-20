@@ -67,6 +67,9 @@ export function newSessionCode() {
  * - sseClients: connected /api/events responses
  */
 export const state = {
+  identity: null,
+  trust: null,
+  autoConnectEnabled: true,
   sessionCode: newSessionCode(),
   tokens: new Map(),
   inboxes: new Map(),
@@ -78,6 +81,11 @@ export const state = {
   connectRequests: new Map(),
   connectRate: new Map(),
   connectGlobal: { count: 0, resetAt: 0 },
+
+  /** @type {Map<string, any>} */
+  challenges: new Map(),
+  authRate: new Map(),
+  authGlobal: { count: 0, resetAt: 0 },
 
   /** @type {Map<string, {id:string,name:string,size:number,sha256:string,mime:string,createdAt:number}>} */
   metaMap: new Map(),

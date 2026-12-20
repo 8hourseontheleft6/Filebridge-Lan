@@ -177,7 +177,13 @@ pub(super) async fn require_token(
     };
     let now = Instant::now();
     let mut tokens = state.inner.tokens.write().await;
-    tokens.retain(|entry| entry.expires_at > now);
+    tokens.retain(|entry| {
+        entry.expires_at > now
+            && entry
+                .device_fingerprint
+                .as_deref()
+                .map_or(true, |fingerprint| state.inner.identity.is_trusted(fingerprint))
+    });
     let authorized = tokens
         .iter()
         .any(|entry| constant_time_eq(&entry.token, &provided));
@@ -238,11 +244,21 @@ pub(super) async fn pair(
     {
         let mut tokens = state.inner.tokens.write().await;
         let now = Instant::now();
-        tokens.retain(|entry| entry.expires_at > now);
+        tokens.retain(|entry| {
+            entry.expires_at > now
+                && entry
+                    .device_fingerprint
+                    .as_deref()
+                    .map_or(true, |fingerprint| state.inner.identity.is_trusted(fingerprint))
+        });
         if tokens.len() >= 256 {
             tokens.remove(0);
         }
-        tokens.push(TokenEntry { token: token.clone(), expires_at });
+        tokens.push(TokenEntry {
+            token: token.clone(),
+            expires_at,
+            device_fingerprint: None,
+        });
     }
     let expires_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
