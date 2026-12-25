@@ -1,6 +1,6 @@
 # Text Clipboard Sync Protocol
 
-The Node and Rust Hubs share the same contract. The browser improvements in 1.7.0 Preview 1 require no protocol change.
+The Node and Rust Hubs share the same contract. The current snapshot and write endpoints remain compatible; shared history is an additive, durable extension.
 
 ## Access
 
@@ -8,12 +8,13 @@ The Node and Rust Hubs share the same contract. The browser improvements in 1.7.
 - Enabling requires a loopback request (`127.0.0.1` / `::1`) **and** a valid bearer token; a remote caller gets `403 clipboard_host_only`.
 - The Hub starts enabled so the approved desktop session can begin syncing immediately. The user can disable it at any time, which clears the in-memory text.
 - Reopening the panel or reconnecting reads the current Hub switch. The client never enables a disabled Hub automatically. A new Hub process starts with its own default.
-- Text is in memory only; no file, no discovery beacon, no URL query, no normal log.
+- The current text stays in memory; bounded shared history is persisted locally in the Hub data directory (`clipboard-history.json`). It is never placed in discovery beacons, URL queries or normal logs.
 
 ## Limits
 
 - `text/plain` only; one item at a time.
 - Maximum UTF-8 size: **256 KiB (262144 bytes)**.
+- Shared history: up to **50 entries** and **4 MiB total text**; identical SHA-256 entries are deduplicated and moved to the top instead of appended again.
 - Write rate limit: 30/minute global and 10/minute per client IP.
 - All responses are JSON; errors include `error` and a stable `code` when applicable.
 
@@ -31,11 +32,18 @@ Returns:
   "updatedAt": 1760000000000,
   "revision": 3,
   "source": "phone",
+  "sourceDevice": {
+    "id": "session:浏览器 9F2A",
+    "name": "浏览器 9F2A",
+    "kind": "browser"
+  },
   "maxBytes": 262144
 }
 ```
 
 When disabled: `enabled=false`, `text/hash/updatedAt/source` are `null`.
+
+`source` remains server-derived from the socket; `sourceDevice` is additive metadata resolved from the authenticated token. Loopback writers show the local computer, paired desktop identities use the trusted-device name when available, and browser sessions use a server-assigned short label such as `浏览器 9F2A`.
 
 ### `POST /api/clipboard`
 
@@ -56,7 +64,15 @@ Errors:
 
 ### `DELETE /api/clipboard`
 
-Clears the current text; keeps the enabled state.
+Clears the current text; keeps the enabled state and shared history.
+
+### `GET /api/clipboard/history`
+
+Returns `{ items, maxItems, maxTotalBytes }`. Each item contains `id`, `text`, `hash`, `source`, `sourceDevice`, `firstSeenAt`, and `lastSeenAt`, newest first. Older clients ignore this additive endpoint.
+
+### `DELETE /api/clipboard/history`
+
+Clears only the shared history and returns an empty history snapshot. The current shared text is unchanged.
 
 ### `POST /api/clipboard/enabled`
 
@@ -66,7 +82,7 @@ Requires a bearer token **and** a loopback request; a remote caller gets `403 cl
 {"enabled": true}
 ```
 
-Returns the current snapshot. Disabling clears text.
+Returns the current snapshot. Disabling clears both current text and shared history.
 
 ## Browser limits
 

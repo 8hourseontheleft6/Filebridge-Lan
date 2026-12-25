@@ -28,6 +28,11 @@ export async function checkClipboardUI({ send, evaluate, click, waitFor, sentTex
       return command === 'copy';
     };
   })()`);
+  await ready(`document.querySelectorAll('.clipboard-device-lane').length === 2`);
+  assert.deepEqual(
+    await evaluate(`[...document.querySelectorAll('.clipboard-device-name strong')].map(item => item.textContent)`),
+    ['浏览器 9F2A', 'Fixture PC'],
+  );
   for (const width of [1440, 900, 844, 390, 320]) {
     await send('Emulation.setDeviceMetricsOverride', { width, height: width === 844 ? 390 : 850, deviceScaleFactor: 1, mobile: width < 900 });
     const layout = await evaluate(`(() => {
@@ -53,6 +58,10 @@ export async function checkClipboardUI({ send, evaluate, click, waitFor, sentTex
   await click(write);
   await ready(`document.querySelector('${write}').textContent.includes('已复制')`);
   assert.deepEqual(await evaluate('writes'), ['来自电脑\n<test>']);
+  await click('.clipboard-device-lane .clipboard-history-item-actions button:last-child');
+  await ready('writes.length === 2');
+  assert.equal((await evaluate('writes'))[1], '手机历史内容');
+  assert.equal(await evaluate(`document.querySelector('.clipboard-device-lane .clipboard-history-item-actions button:last-child').textContent.includes('已复制')`), true);
   assert.deepEqual(await evaluate('commands'), []);
   // Simulated tab backgrounding: cancel the old GET, hold the foreground GET,
   // then fail it. The retry should load the Hub without publishing the draft.
@@ -160,7 +169,8 @@ export async function checkClipboardUI({ send, evaluate, click, waitFor, sentTex
   await evaluate(`(() => {
     window.count = {get:0, post:0};
     window.fetch = (url, init) => {
-      if (init.method === 'GET') { count.get++; return realFetch(url, init); }
+      if (url === '/api/clipboard' && init.method === 'GET') { count.get++; return realFetch(url, init); }
+      if (url !== '/api/clipboard' || init.method !== 'POST') return realFetch(url, init);
       count.post++;
       return new Promise(resolve => {
         window.complete = () => resolve(Response.json({enabled:true, revision:10, text:'暂时结果', hash:'holding'}));
@@ -177,10 +187,11 @@ export async function checkClipboardUI({ send, evaluate, click, waitFor, sentTex
   await evaluate(`(() => {
     window.count = {get:0, post:0};
     window.fetch = async (url, init) => {
-      if (init.method === 'GET') {
+      if (url === '/api/clipboard' && init.method === 'GET') {
         count.get++;
         return Response.json({enabled:true, revision:12, text:'切换应用', hash:'accepted', source:'phone'});
       }
+      if (url !== '/api/clipboard' || init.method !== 'POST') return realFetch(url, init);
       count.post++;
       throw new TypeError('reply lost');
     };
@@ -249,7 +260,7 @@ export async function checkClipboardUI({ send, evaluate, click, waitFor, sentTex
     window.polls = 0;
     window.fetch = async (...args) => {
       const response = await original(...args);
-      if (args[1]?.method === 'GET') {
+      if (args[0] === '/api/clipboard' && args[1]?.method === 'GET') {
         const text = await response.text();
         setTimeout(() => window.polls++, 0);
         return new Response(text, {headers: response.headers});
@@ -296,6 +307,14 @@ export async function checkClipboardUI({ send, evaluate, click, waitFor, sentTex
   await evaluate(`window.nativeText = '下一次复制'; tick(2500)`);
   await ready(`document.querySelector('.clipboard-text').textContent === '下一次复制'`);
   assert.deepEqual(sentTexts.slice(2), [{ text: '慢读取' }, { text: '手动发送' }, { text: '下一次复制' }]);
+  await ready(`document.querySelectorAll('.clipboard-device-lane').length > 0`);
+  await click('.clipboard-history-head button');
+  await ready(`!!document.querySelector('.app-dialog')`);
+  assert.equal(await evaluate(`document.querySelector('.app-dialog').textContent.includes('tauri.localhost')`), false);
+  assert.ok(await evaluate(`document.querySelector('.app-dialog').scrollWidth <= document.querySelector('.app-dialog').clientWidth`), 'history confirm fits viewport');
+  await click('.app-dialog-primary');
+  await ready(`document.querySelectorAll('.clipboard-device-lane').length === 0 && document.querySelector('.clipboard-history-empty')?.textContent.includes('发送或接收')`);
+  console.log('CLIPBOARD_HISTORY_UI_OK device lanes, copy, confirm clear without native dialog');
   console.log('CLIPBOARD_DESKTOP_OK slow read, manual send, clear, remote update, next copy');
   console.log('CLIPBOARD_UI_OK direct, manual, fallback, insertion, separate clears, shortcut, size limit, late response, offline, session reset, manual disable');
 }

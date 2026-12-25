@@ -203,7 +203,7 @@ export async function handleAutoConnect(req, res) {
       challenge.clientEphemeral,
       challenge.hostEphemeral,
     );
-    const issued = issueToken(challenge.clientIdentity.fingerprint, AUTO_TOKEN_TTL_MS);
+    const issued = issueToken(challenge.clientIdentity.fingerprint, AUTO_TOKEN_TTL_MS, null);
     const encrypted = encryptSessionToken(key, proof, issued.token, issued.expiresAt);
     const resultTranscript = autoResultTranscript(
       hostIdentity,

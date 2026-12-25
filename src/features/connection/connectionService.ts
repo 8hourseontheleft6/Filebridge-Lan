@@ -9,6 +9,7 @@
 import type { ConnectRequestCreated, ConnectRequestStatus } from '../../api/connectionApi';
 import type { NetworkApi } from '../../api/networkApi';
 import { tauriNetworkApi } from '../../api/networkApi';
+import { detectDeviceDisplayName } from '../../platform/deviceName';
 import type { ConnectOutcome, DiscoveryStatus, NearbyPeer } from './types';
 
 export const NEARBY_POLL_MS = 2000;
@@ -51,13 +52,10 @@ export function isHostCandidate(desktop: boolean, hostname: string): boolean {
 
 /** Display name shown to the host in the approval prompt. */
 export function deviceDisplayName(userAgent: string | undefined = globalThis.navigator?.userAgent): string {
-  const ua = userAgent || '';
-  if (/Windows/i.test(ua)) return 'Windows 电脑';
-  if (/Macintosh|Mac OS/i.test(ua)) return 'Mac 电脑';
-  if (/Android/i.test(ua)) return 'Android 设备';
-  if (/iPhone|iPad/i.test(ua)) return 'iPhone / iPad';
-  if (/Linux/i.test(ua)) return 'Linux 电脑';
-  return '另一台电脑';
+  if (userAgent !== undefined) {
+    return detectDeviceDisplayName({ userAgent, platform: '', maxTouchPoints: 0 });
+  }
+  return detectDeviceDisplayName();
 }
 
 export interface KeyValueStorage {

@@ -217,7 +217,11 @@ export async function handleConnectDecision(req, res, id) {
       state.trust.remember(request.clientIdentity, request.name, true);
       state.trust.touchConnected(request.clientIdentity.fingerprint);
     }
-    const issued = issueToken(request.clientIdentity?.fingerprint || null);
+    const issued = issueToken(
+      request.clientIdentity?.fingerprint || null,
+      undefined,
+      request.clientIdentity ? request.name : null,
+    );
     if (request.clientIdentity) {
       request.remembered = remember;
       request.hostSignature = state.identity.sign(approvedTranscript(

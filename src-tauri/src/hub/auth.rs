@@ -8,6 +8,11 @@ pub(super) fn generate_session_code() -> String {
     format!("{value:06}")
 }
 
+pub(super) fn browser_device_label() -> String {
+    let id = Uuid::new_v4().simple().to_string();
+    format!("浏览器 {}", id[..4].to_ascii_uppercase())
+}
+
 #[derive(Serialize)]
 pub(super) struct SessionInfo {
     code: String,
@@ -169,7 +174,7 @@ fn request_token(request: &Request) -> Option<String> {
 
 pub(super) async fn require_token(
     State(state): State<HubState>,
-    request: Request,
+    mut request: Request,
     next: Next,
 ) -> Response {
     let Some(provided) = request_token(&request) else {
@@ -186,11 +191,16 @@ pub(super) async fn require_token(
     });
     let authorized = tokens
         .iter()
-        .any(|entry| constant_time_eq(&entry.token, &provided));
+        .find(|entry| constant_time_eq(&entry.token, &provided))
+        .map(|entry| AuthContext {
+            device_fingerprint: entry.device_fingerprint.clone(),
+            device_label: entry.device_label.clone(),
+        });
     drop(tokens);
-    if !authorized {
+    let Some(auth) = authorized else {
         return ApiError::new(StatusCode::UNAUTHORIZED, "未授权").into_response();
-    }
+    };
+    request.extensions_mut().insert(auth);
     next.run(request).await
 }
 
@@ -258,6 +268,7 @@ pub(super) async fn pair(
             token: token.clone(),
             expires_at,
             device_fingerprint: None,
+            device_label: Some(browser_device_label()),
         });
     }
     let expires_ms = SystemTime::now()

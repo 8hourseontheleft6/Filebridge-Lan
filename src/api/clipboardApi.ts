@@ -6,6 +6,12 @@
  */
 import { http } from './httpClient';
 
+export interface ClipboardSourceDevice {
+  id: string;
+  name: string;
+  kind: string;
+}
+
 export interface ClipboardSnapshot {
   enabled: boolean;
   text: string | null;
@@ -13,7 +19,24 @@ export interface ClipboardSnapshot {
   updatedAt: number | null;
   revision: number;
   source: string | null;
+  sourceDevice?: ClipboardSourceDevice | null;
   maxBytes: number;
+}
+
+export interface ClipboardHistoryEntry {
+  id: string;
+  text: string;
+  hash: string;
+  source: string;
+  sourceDevice: ClipboardSourceDevice;
+  firstSeenAt: number;
+  lastSeenAt: number;
+}
+
+export interface ClipboardHistoryResponse {
+  items: ClipboardHistoryEntry[];
+  maxItems: number;
+  maxTotalBytes: number;
 }
 
 /** Current clipboard snapshot for the approved session. */
@@ -28,6 +51,17 @@ export async function setClipboardText(token: string, text: string): Promise<Cli
 
 export async function clearClipboard(token: string): Promise<ClipboardSnapshot> {
   return http.del<ClipboardSnapshot>('/api/clipboard', { token });
+}
+
+export async function getClipboardHistory(
+  token: string,
+  signal?: AbortSignal,
+): Promise<ClipboardHistoryResponse> {
+  return http.get<ClipboardHistoryResponse>('/api/clipboard/history', { token, signal });
+}
+
+export async function clearClipboardHistory(token: string): Promise<ClipboardHistoryResponse> {
+  return http.del<ClipboardHistoryResponse>('/api/clipboard/history', { token });
 }
 
 /** Host-only toggle (remote callers get 403 clipboard_host_only). */

@@ -80,6 +80,8 @@ Host/Origin 白名单：
 | GET | `/api/clipboard` | token | 读取文字同步快照 |
 | POST | `/api/clipboard` | token | 写入纯文本 `{ text }`；256 KiB 上限 |
 | DELETE | `/api/clipboard` | token | 清空文本，保留开启状态 |
+| GET | `/api/clipboard/history` | token | 读取按设备分组的共享文字历史 |
+| DELETE | `/api/clipboard/history` | token | 清空共享文字历史，不改当前文字 |
 | POST | `/api/clipboard/enabled` | token + 仅 loopback | 切换文字同步开关；远端调用 `403` |
 | GET | `/` | 否 | `dist/` 静态页面（SPA fallback） |
 
@@ -117,14 +119,14 @@ Authorization: Bearer <token>
 
 ### 文件夹传输（1.7.0 开发预览）
 
-`GET /api/info` 的 `folderTransfer: true` 表示当前 Hub 支持文件夹。客户端通过文件列表的“上传文件夹”按钮选取目录，读取文件清单并在本机检查，用户确认后逐个分块传输。未提供目录选择能力的环境保留普通文件入口。首版不支持目录拖放，空目录不传，零字节文件会保留。
+`GET /api/info` 的 `folderTransfer: true` 表示当前 Hub 支持文件夹。客户端可通过“上传文件夹”按钮或直接拖入文件夹选取目录，读取文件清单并在本机检查，用户确认后逐个分块传输。未提供目录选择/拖放能力的环境保留普通文件入口。空目录不传，零字节文件会保留。
 
 普通上传与分块上传均可附加三个查询参数，每个分块都须提供相同值。普通文件省略全部三个字段。
 
 | 参数 | 含义 |
 | --- | --- |
 | `folderId` | 这次选择的批次 UUID，小写标准格式。每个文件仍有独立的上传 ID。 |
-| `folderCount` | 本次选择的文件总数，1 至 100。整个批次最多 100 GiB。 |
+| `folderCount` | 本次选择的文件总数，1 至 2000。整个批次最多 100 GiB；单路径最多 512 字符、17 层。 |
 | `relativePath` | 例如 `项目资料/图片/logo.png`，按 UTF-8 进行 URL 编码。末段必须等于 `name`，不含本机绝对路径。 |
 
 路径仅用 `/` 分隔，包含根目录在内最多 16 层目录，整条路径不超过 512 个 UTF-16 代码单元，单段不超过 200。空段、点段、盘符、反斜线、控制字符、Windows 保留名及尾随点或空白均被拒绝。同批次根目录、数量必须一致，不接受重复路径。相对路径是已配对设备可见的文件元数据，目录名同样会出现在局域网 HTTP 请求中。请只选择愿意共享的目录。

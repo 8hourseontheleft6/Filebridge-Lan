@@ -11,23 +11,16 @@ interface RelayTransferProps {
 /** Experimental cross-network relay page; all transfer work lives in the controller. */
 export function RelayTransfer({ initialLink, standalone = false }: RelayTransferProps) {
   const relay = useRelayTransfer(initialLink);
-  const docsHref = 'https://github.com/8hourseontheleft6/Filebridge-Lan/blob/main/docs/CROSS-NETWORK.md';
-
   return (
     <section className={`panel relay-panel${standalone ? ' relay-panel-standalone' : ''}`}>
       <div className="panel-head">
-        <h2>{initialLink ? '📥 跨网络中继（实验）· 接收' : '🌍 跨网络中继（实验）'}</h2>
+        <h2>{initialLink ? '跨网络中继 · 接收' : '跨网络中继'}</h2>
         <span className="chip chip-warn">实验性</span>
       </div>
 
-      <div className="relay-warning" role="note">
-        <strong>实验性功能</strong>
-        <p>
-          目前只验证了同机/localhost，尚未完成手机蜂窝网络 + 电脑另一网络实测。
-          请使用自建 HTTPS Relay，暂不要传输敏感文件。
-        </p>
-        <a href={docsHref} target="_blank" rel="noreferrer">查看部署和限制</a>
-      </div>
+      {standalone && (
+        <p className="relay-disclaimer" role="note">实验性 · 自建 HTTPS Relay · 尚未完成真实跨网络验证</p>
+      )}
 
       {relay.showTabs && (
         <div className="relay-tabs" role="tablist" aria-label="跨网络传输方式">
@@ -38,7 +31,7 @@ export function RelayTransfer({ initialLink, standalone = false }: RelayTransfer
             role="tab"
             aria-selected={relay.tab === 'send'}
           >
-            📤 发送
+            发送
           </button>
           <button
             type="button"
@@ -47,7 +40,7 @@ export function RelayTransfer({ initialLink, standalone = false }: RelayTransfer
             role="tab"
             aria-selected={relay.tab === 'receive'}
           >
-            📥 接收
+            接收
           </button>
         </div>
       )}

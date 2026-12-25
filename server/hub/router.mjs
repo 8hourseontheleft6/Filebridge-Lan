@@ -35,6 +35,8 @@ import {
   handleClipboardDelete,
   handleClipboardEnabled,
   handleClipboardGet,
+  handleClipboardHistoryClear,
+  handleClipboardHistoryGet,
   handleClipboardWrite,
 } from './clipboard.mjs';
 import { handleEvents } from './events.mjs';
@@ -172,6 +174,18 @@ export async function route(req, res) {
     return;
   }
 
+  if (pathname === '/api/clipboard/history' && req.method === 'GET') {
+    if (!requireToken(req, res, url)) return;
+    handleClipboardHistoryGet(res);
+    return;
+  }
+
+  if (pathname === '/api/clipboard/history' && req.method === 'DELETE') {
+    if (!requireToken(req, res, url)) return;
+    await handleClipboardHistoryClear(req, res);
+    return;
+  }
+
   if (pathname === '/api/clipboard' && req.method === 'POST') {
     if (!requireToken(req, res, url)) return;
     await handleClipboardWrite(req, res);
@@ -180,7 +194,7 @@ export async function route(req, res) {
 
   if (pathname === '/api/clipboard' && req.method === 'DELETE') {
     if (!requireToken(req, res, url)) return;
-    handleClipboardDelete(res);
+    await handleClipboardDelete(req, res);
     return;
   }
 

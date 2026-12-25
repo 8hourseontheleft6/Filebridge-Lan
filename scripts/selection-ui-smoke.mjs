@@ -20,9 +20,11 @@ const assets = await build({
       import { createRoot } from 'react-dom/client';
       import { FileListCard } from './src/components/FileListCard';
       import { SettingsPanel } from './src/components/SettingsPanel';
-      import { BrowserInbox, InboxSender } from './src/components/BrowserInbox';
+      import { BrowserInbox } from './src/components/BrowserInbox';
       import { ClipboardPanel } from './src/http/ClipboardPanel';
       import { ConnectApproval } from './src/http/ConnectApproval';
+      import { ConnectPanel } from './src/http/ConnectPanel';
+      import { RelayTransfer } from './src/features/relay/RelayTransfer';
       import { useDownloadController } from './src/features/downloads/useDownloadController';
       import { useUploadController } from './src/features/uploads/useUploadController';
       import { useFilesController } from './src/features/files/useFilesController';
@@ -90,12 +92,19 @@ const assets = await build({
             <ConnectApproval request={request} busy={false} onDecision={(approve, remember) => { window.lastDecision = [approve, remember]; }} />
           </main>;
         }
+        if (location.pathname === '/connect') {
+          return <main style={{maxWidth: '620px', margin: '20px auto'}}>
+            <article className="card connection-card"><ConnectPanel onConnected={noop} /></article>
+          </main>;
+        }
+        if (location.pathname === '/relay') {
+          return <main style={{maxWidth: '760px', margin: '20px auto'}}><RelayTransfer /></main>;
+        }
         return <main style={{maxWidth: 'min(700px, calc(100% - 32px))', margin: '20px auto'}}>
-          {online && (desktop ? (selected.size > 0 && <InboxSender token="test-token" fileIds={[...selected]} />)
-            : <BrowserInbox token="test-token" download={saveSelected} />)}
+          {online && !desktop && <BrowserInbox token="test-token" download={saveSelected} />}
           <FileListCard files={visible} fileRows={visible.map((item) => ({ key: item.id, item, leaving: false }))}
             selectedIds={ids} allSelected={ids.size > 0 && ids.size === visible.length} online={online}
-            desktop={desktop} nativePeerBatch={false} needsPicker={!desktop} pendingFiles={pending} refreshSpinning={false}
+            desktop={desktop} inboxToken="test-token" nativePeerBatch={false} needsPicker={!desktop} pendingFiles={pending} refreshSpinning={false}
             folderEnabled={'webkitdirectory' in HTMLInputElement.prototype} uploading={uploader.upload?.status === 'uploading'}
             onToggleFolder={folders.toggleFolder} onSelectFolder={files => { folderManifest(files); setPending(files); }}
             error='' savingId={null} batchSaving={false} batchDeleting={false} savedPaths={{}} showHashes={showHashes}
@@ -161,6 +170,18 @@ const singleRequests = [];
 const sentOffers = [];
 const sentTexts = [];
 const sharedText = { enabled: true, text: '来自电脑\n<test>', hash: 'fixture', source: 'desktop', revision: 1, updatedAt: Date.now() };
+const clipboardHistory = [
+  {
+    id: 'history-phone', text: '手机历史内容', hash: 'history-phone-hash', source: 'phone',
+    sourceDevice: { id: 'session:浏览器 9F2A', name: '浏览器 9F2A', kind: 'browser' },
+    firstSeenAt: Date.now() - 5_000, lastSeenAt: Date.now() - 2_000,
+  },
+  {
+    id: 'history-local', text: '电脑历史内容', hash: 'history-local-hash', source: 'desktop',
+    sourceDevice: { id: 'local', name: 'Fixture PC', kind: 'local' },
+    firstSeenAt: Date.now() - 20_000, lastSeenAt: Date.now() - 10_000,
+  },
+];
 const toggles = [];
 const fixtureIds = [1, 2].map(n => `00000000-0000-4000-8000-00000000000${n}`);
 const fixtureFiles = fixtureIds.map((id, i) => ({ id, name: i === 0 ? `${'长文件名'.repeat(28)}.txt` : 'second.txt', size: 20 }));
@@ -176,6 +197,9 @@ const server = http.createServer((req, res) => {
   if (asset) {
     res.setHeader('Content-Type', req.url.endsWith('.css') ? 'text/css' : 'text/javascript');
     res.end(asset.contents);
+  } else if (req.url === '/api/clipboard/history') {
+    if (req.method === 'DELETE') clipboardHistory.length = 0;
+    json({ items: clipboardHistory, maxItems: 50, maxTotalBytes: 4 * 1024 * 1024 });
   } else if (req.url === '/api/clipboard' || req.url === '/api/clipboard/enabled') {
     if (req.method === 'POST') {
       let body = '';
@@ -188,11 +212,22 @@ const server = http.createServer((req, res) => {
           sharedText.enabled = data.enabled;
           sharedText.text = null;
           sharedText.hash = null;
+          if (!data.enabled) clipboardHistory.length = 0;
         } else {
           sentTexts.push(data);
           sharedText.text = data.text;
           sharedText.hash = createHash('sha256').update(data.text).digest('hex');
           sharedText.source = req.headers.authorization === 'Bearer fixture-c' ? 'desktop' : 'phone';
+          const source = sharedText.source;
+          const device = source === 'desktop'
+            ? { id: 'local', name: 'Fixture PC', kind: 'local' }
+            : { id: 'session:浏览器 9F2A', name: '浏览器 9F2A', kind: 'browser' };
+          const existingIndex = clipboardHistory.findIndex((item) => item.hash === sharedText.hash);
+          if (existingIndex >= 0) clipboardHistory.splice(existingIndex, 1);
+          clipboardHistory.unshift({
+            id: `history-${sharedText.revision}`, text: data.text, hash: sharedText.hash, source,
+            sourceDevice: device, firstSeenAt: Date.now(), lastSeenAt: Date.now(),
+          });
         }
         sharedText.revision++;
         json(sharedText);
@@ -341,6 +376,20 @@ try {
       await waitFor(() => evaluate('document.querySelectorAll(".file-hash").length === 0'));
       console.log(`FILE_METADATA_OK width=${width} time visible, hashes opt-in`);
     }
+    if (width === 1440) {
+      const point = await evaluate(`(() => {
+        const rect = document.querySelector('.file-main').getBoundingClientRect();
+        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      })()`);
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y });
+      await waitFor(() => evaluate('!!document.querySelector(".file-preview-popover")'));
+      assert.equal(await evaluate(`document.querySelector('.file-preview-popover').textContent.includes('Poker-Phigros-Full-Deck-long-file-name.zip')`), true);
+      assert.equal(await evaluate(`document.querySelector('.file-preview-hash dd').textContent.length === 64`), true);
+      assert.equal(await evaluate(`document.querySelector('.file-preview-popover').getBoundingClientRect().right <= innerWidth`), true);
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 2 });
+      await waitFor(() => evaluate('!document.querySelector(".file-preview-popover")'));
+      console.log('FILE_PREVIEW_OK hover metadata and full SHA-256');
+    }
     await click('.files-card [aria-label=全选]');
     const result = await evaluate(`(() => {
       const box = (selector) => document.querySelector(selector).getBoundingClientRect();
@@ -397,15 +446,16 @@ try {
       console.log('INBOX_DOWNLOAD_OK one tap per offer, ZIP and original file');
     }
     if (width === 1440) {
-      await waitFor(() => evaluate('document.querySelector(".inbox-actions select")?.options.length === 2'));
-      assert.equal(await evaluate('document.querySelector(".inbox-actions .btn-primary").disabled'), true);
+      await click('.inbox-send-menu > button');
+      await waitFor(() => evaluate('document.querySelector(".inbox-send-popover select")?.options.length === 2'));
+      assert.equal(await evaluate('document.querySelector(".inbox-send-popover .btn-primary").disabled'), true);
       await evaluate(`(() => {
-        const select = document.querySelector('.inbox-actions select');
+        const select = document.querySelector('.inbox-send-popover select');
         select.value = 'phone';
         select.dispatchEvent(new Event('change', { bubbles: true }));
       })()`);
-      await click('.inbox-actions .btn-primary');
-      await waitFor(() => evaluate('document.querySelector(".inbox-response")?.textContent.includes("已向")'));
+      await click('.inbox-send-popover .btn-primary');
+      await waitFor(() => evaluate('document.querySelector(".inbox-send-popover .inbox-response")?.textContent.includes("已向")'));
       assert.deepEqual(sentOffers, [{ recipientId: 'phone', fileIds: fixtureIds }]);
       console.log('INBOX_SEND_OK explicit recipient and selected files');
     }
@@ -532,7 +582,41 @@ try {
         && [...row.querySelectorAll('button, input')].every(item => item.getBoundingClientRect().right <= card.getBoundingClientRect().right + 1);
     })()`), `${width}: trusted settings layout`);
   }
+  await evaluate(`[...document.querySelectorAll('.trusted-actions button')].find(button => button.textContent.trim() === '重命名').click()`);
+  await waitFor(() => evaluate(`!!document.querySelector('.app-dialog input')`));
+  assert.equal(await evaluate(`document.querySelector('.app-dialog').textContent.includes('tauri.localhost')`), false);
+  await evaluate(`(() => {
+    const input = document.querySelector('.app-dialog input');
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    setter.call(input, 'Studio PC');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await click('.app-dialog-primary');
+  await waitFor(() => evaluate(`window.trustUpdates.some(item => item.name === 'Studio PC')`));
+  await evaluate(`[...document.querySelectorAll('.trusted-actions button')].find(button => button.textContent.trim() === '忘记').click()`);
+  await waitFor(() => evaluate(`!!document.querySelector('.app-dialog-primary')`));
+  assert.equal(await evaluate(`document.querySelector('.app-dialog').textContent.includes('tauri.localhost')`), false);
+  await click('.app-dialog-primary');
+  await waitFor(() => evaluate(`document.querySelectorAll('.trusted-row').length === 0`));
   console.log('TRUSTED_DEVICES_UI_OK list, auto-connect toggle, responsive layout');
+
+  await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/connect` });
+  await waitFor(() => evaluate(`!!document.querySelector('.connect-request-panel')`));
+  assert.equal(await evaluate(`document.querySelector('.connect-request-copy h3').textContent`), '请求主机允许连接');
+  for (const width of [390, 1440]) {
+    await send('Emulation.setDeviceMetricsOverride', { width, height: 780, deviceScaleFactor: 1, mobile: width < 900 });
+    assert.ok(await evaluate(`document.documentElement.scrollWidth <= innerWidth && document.querySelector('.connect-request-panel').scrollWidth <= document.querySelector('.connect-request-panel').clientWidth + 1`), `${width}: connect panel layout`);
+  }
+  console.log('CONNECT_PANEL_UI_OK workbench layout and responsive copy');
+
+  await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/relay` });
+  await waitFor(() => evaluate(`!!document.querySelector('.relay-panel')`));
+  assert.equal(await evaluate(`!!document.querySelector('.relay-warning') || !!document.querySelector('.relay-step-index')`), false, 'relay UI dropped redundant warning cards and step chrome');
+  for (const width of [390, 1440]) {
+    await send('Emulation.setDeviceMetricsOverride', { width, height: 780, deviceScaleFactor: 1, mobile: width < 900 });
+    assert.ok(await evaluate(`document.documentElement.scrollWidth <= innerWidth && document.querySelector('.relay-panel').scrollWidth <= document.querySelector('.relay-panel').clientWidth + 1`), `${width}: relay layout`);
+  }
+  console.log('RELAY_UI_OK minimal steps and responsive layout');
 } finally {
   if (send) {
     await Promise.race([send('Browser.close').catch(() => {}), sleep(1000)]);

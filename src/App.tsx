@@ -224,17 +224,15 @@ export default function App() {
             <span className="side-nav-icon"><Icon name="help" size={17} /></span>
             <span className="side-nav-label">使用说明</span>
           </button>
-          {activeMode === 'lan' && (
-            <button
-              type="button"
-              className={`side-nav-item${view === 'settings' ? ' active' : ''}`}
-              aria-current={view === 'settings' ? 'page' : undefined}
-              onClick={() => setView('settings')}
-            >
-              <span className="side-nav-icon"><Icon name="settings" size={17} /></span>
-              <span className="side-nav-label">设置</span>
-            </button>
-          )}
+          <button
+            type="button"
+            className={`side-nav-item${view === 'settings' ? ' active' : ''}`}
+            aria-current={view === 'settings' ? 'page' : undefined}
+            onClick={() => setView('settings')}
+          >
+            <span className="side-nav-icon"><Icon name="settings" size={17} /></span>
+            <span className="side-nav-label">设置</span>
+          </button>
         </nav>
 
         <div className="sidebar-foot">
@@ -247,7 +245,7 @@ export default function App() {
         <header className="topbar">
           <div>
             <h1 className={view === 'settings' ? 'settings-title' : undefined}>{view === 'settings' ? '设置' : activeMode === 'lan' ? '文件传输' : '跨网络中继'}</h1>
-            {view === 'settings' && <p className="topbar-subtitle">下载目录、文件列表与应用信息。</p>}
+            {view === 'settings' && <p className="topbar-subtitle">下载、文件列表、已匹配设备与应用信息。</p>}
             {view !== 'settings' && activeMode === 'relay' && (
               <p className="topbar-subtitle">自建 HTTPS Relay，端到端加密的跨网络传输。</p>
             )}
@@ -265,7 +263,7 @@ export default function App() {
 
         {view === 'transfer' && activeMode === 'relay' && (
           <p className="mode-notice" role="note">
-            跨网络中继仍是实验性功能：需要自建 HTTPS Relay，未完成真实 WAN 验证。
+            实验性 · 自建 HTTPS Relay · 尚未完成真实跨网络验证。
             <button type="button" className="mode-notice-action" onClick={() => setMode('lan')}>
               返回局域网直传
             </button>
@@ -273,21 +271,35 @@ export default function App() {
         )}
 
         <main className="main home-main">
-          {view === 'settings' ? (
+          <div
+            className="view-pane"
+            hidden={view !== 'transfer'}
+            aria-hidden={view !== 'transfer' || undefined}
+            inert={view !== 'transfer' || undefined}
+          >
+            {activeMode === 'lan' ? (
+              <HttpTransfer
+                lanService={gate.lanServiceStatus}
+                networkBlocked={Boolean(gate.networkStatus && !gate.networkStatus.compliant)}
+                showHashes={showHashes}
+              />
+            ) : (
+              <RelayTransfer />
+            )}
+          </div>
+          <div
+            className="view-pane"
+            hidden={view !== 'settings'}
+            aria-hidden={view !== 'settings' || undefined}
+            inert={view !== 'settings' || undefined}
+          >
             <SettingsPanel
+              active={view === 'settings'}
               onClose={() => setView('transfer')}
               showHashes={showHashes}
               onShowHashesChange={setShowHashes}
             />
-          ) : activeMode === 'lan' ? (
-            <HttpTransfer
-              lanService={gate.lanServiceStatus}
-              networkBlocked={Boolean(gate.networkStatus && !gate.networkStatus.compliant)}
-              showHashes={showHashes}
-            />
-          ) : (
-            <RelayTransfer />
-          )}
+          </div>
         </main>
 
         <footer className="app-footer">Filebridge-Lan</footer>

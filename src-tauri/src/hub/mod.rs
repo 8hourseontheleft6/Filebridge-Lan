@@ -78,6 +78,13 @@ struct TokenEntry {
     token: String,
     expires_at: Instant,
     device_fingerprint: Option<String>,
+    device_label: Option<String>,
+}
+
+#[derive(Clone)]
+pub(super) struct AuthContext {
+    pub device_fingerprint: Option<String>,
+    pub device_label: Option<String>,
 }
 
 struct HubInner {
@@ -103,6 +110,7 @@ struct HubInner {
     auth_global: Mutex<(u32, Instant)>,
     chunk_diags: Mutex<VecDeque<ChunkDiag>>,
     clipboard: Mutex<ClipboardInner>,
+    clipboard_history_path: PathBuf,
     clipboard_limiter: Mutex<ClipboardLimiter>,
 }
 
@@ -126,9 +134,39 @@ pub struct ChunkDiag {
 }
 
 const CLIPBOARD_MAX_BYTES: usize = 256 * 1024;
+const CLIPBOARD_HISTORY_MAX_ITEMS: usize = 50;
+const CLIPBOARD_HISTORY_MAX_TOTAL_BYTES: usize = 4 * 1024 * 1024;
 const CLIPBOARD_WINDOW: Duration = Duration::from_secs(60);
 const CLIPBOARD_MAX_WRITES: usize = 30;
 const CLIPBOARD_MAX_WRITES_PER_IP: usize = 10;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipboardSourceDevice {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipboardHistoryEntry {
+    pub id: String,
+    pub text: String,
+    pub hash: String,
+    pub source: String,
+    pub source_device: ClipboardSourceDevice,
+    pub first_seen_at: u64,
+    pub last_seen_at: u64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipboardHistoryResponse {
+    pub items: Vec<ClipboardHistoryEntry>,
+    pub max_items: usize,
+    pub max_total_bytes: usize,
+}
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -139,6 +177,7 @@ pub struct ClipboardSnapshot {
     pub updated_at: Option<u64>,
     pub revision: u64,
     pub source: Option<String>,
+    pub source_device: Option<ClipboardSourceDevice>,
     pub max_bytes: usize,
 }
 
@@ -149,6 +188,8 @@ struct ClipboardInner {
     updated_at: Option<u64>,
     revision: u64,
     source: Option<String>,
+    source_device: Option<ClipboardSourceDevice>,
+    history: Vec<ClipboardHistoryEntry>,
 }
 
 impl Default for ClipboardInner {
@@ -160,6 +201,8 @@ impl Default for ClipboardInner {
             updated_at: None,
             revision: 0,
             source: None,
+            source_device: None,
+            history: Vec::new(),
         }
     }
 }
@@ -282,6 +325,7 @@ impl HubState {
             updated_at: if enabled { data.updated_at } else { None },
             revision: data.revision,
             source: if enabled { data.source.clone() } else { None },
+            source_device: if enabled { data.source_device.clone() } else { None },
             max_bytes: CLIPBOARD_MAX_BYTES,
         }
     }
@@ -292,6 +336,7 @@ impl HubState {
         data.hash = None;
         data.updated_at = None;
         data.source = None;
+        data.source_device = None;
         data.revision += 1;
     }
 
@@ -360,6 +405,7 @@ pub async fn new_with_identity(
     let files_dir = data_dir.join("files");
     let meta_dir = data_dir.join("meta");
     let tmp_dir = data_dir.join("tmp");
+    let clipboard_history_path = data_dir.join("clipboard-history.json");
 
     tokio::fs::create_dir_all(&files_dir).await?;
     tokio::fs::create_dir_all(&meta_dir).await?;
@@ -385,6 +431,9 @@ pub async fn new_with_identity(
     }
 
     hub_log!("[hub] 已加载 {} 个文件索引", files.len());
+    let clipboard_history = clipboard::load_history(&clipboard_history_path).await;
+    let mut clipboard_state = ClipboardInner::default();
+    clipboard_state.history = clipboard_history;
 
     let (events, _) = broadcast::channel(128);
     // Only real LAN adapters, ordered so the phone gets the address of the
@@ -415,7 +464,8 @@ pub async fn new_with_identity(
             auth_requests: Mutex::new(HashMap::new()),
             auth_global: Mutex::new((0, Instant::now())),
             chunk_diags: Mutex::new(VecDeque::new()),
-            clipboard: Mutex::new(ClipboardInner::default()),
+            clipboard: Mutex::new(clipboard_state),
+            clipboard_history_path,
             clipboard_limiter: Mutex::new(ClipboardLimiter {
                 global: VecDeque::new(),
                 per_ip: HashMap::new(),
@@ -467,7 +517,12 @@ pub(crate) use file_batch::parse_ids as parse_batch_ids;
 mod uploads;
 
 use auth::{generate_session_code, get_session, pair, require_token, rotate_session, security_guard};
-use clipboard::{clipboard_clear, clipboard_enable, clipboard_get, clipboard_post};
+use clipboard::{
+    clipboard_clear, clipboard_enable, clipboard_get, clipboard_history_clear,
+    clipboard_history_get, clipboard_post_authed,
+};
+#[cfg(test)]
+use clipboard::clipboard_post;
 use connect::{connect_request_status, create_connect_request, decide_connect_request, list_connect_requests, ConnectRequest};
 use device_auth::{
     auto_connect, create_challenge, forget_trusted_device, get_identity,
@@ -501,7 +556,11 @@ pub fn router(state: HubState) -> Router {
         .route("/files/{id}", get(download).delete(delete_file))
         .route(
             "/clipboard",
-            get(clipboard_get).post(clipboard_post).delete(clipboard_clear),
+            get(clipboard_get).post(clipboard_post_authed).delete(clipboard_clear),
+        )
+        .route(
+            "/clipboard/history",
+            get(clipboard_history_get).delete(clipboard_history_clear),
         )
         .route("/clipboard/enabled", post(clipboard_enable))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_token));

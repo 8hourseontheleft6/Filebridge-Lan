@@ -93,11 +93,12 @@ export function requireToken(req, res, url) {
       state.tokens.delete(stored);
     }
   }
-  const authorized = [...state.tokens.keys()].some((stored) => secureEqual(stored, token));
-  if (!authorized) {
+  const stored = [...state.tokens.keys()].find((candidate) => secureEqual(candidate, token));
+  if (!stored) {
     sendJson(res, 401, { error: '未授权' });
     return false;
   }
+  req.filebridgeAuth = state.tokens.get(stored);
   return true;
 }
 
@@ -128,7 +129,11 @@ export function pairRateLimited(req) {
   return false;
 }
 
-export function issueToken(deviceFingerprint = null, ttlMs = TOKEN_TTL_MS) {
+export function browserDeviceLabel() {
+  return `浏览器 ${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+}
+
+export function issueToken(deviceFingerprint = null, ttlMs = TOKEN_TTL_MS, deviceLabel = null) {
   const token = crypto.randomBytes(32).toString('base64url');
   const now = Date.now();
   for (const [stored, entry] of state.tokens) {
@@ -142,7 +147,7 @@ export function issueToken(deviceFingerprint = null, ttlMs = TOKEN_TTL_MS) {
     if (oldest) state.tokens.delete(oldest);
   }
   const expiresAt = now + ttlMs;
-  state.tokens.set(token, { expiresAt, deviceFingerprint });
+  state.tokens.set(token, { expiresAt, deviceFingerprint, deviceLabel });
   return { token, expiresAt };
 }
 
@@ -183,5 +188,5 @@ export async function handlePair(req, res) {
     return;
   }
   state.pairFailures.delete(req.socket.remoteAddress || 'unknown');
-  sendJson(res, 200, issueToken());
+  sendJson(res, 200, issueToken(null, TOKEN_TTL_MS, browserDeviceLabel()));
 }

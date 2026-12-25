@@ -2,6 +2,7 @@
 use super::*;
 
 pub(super) const MAX_FOLDER_BYTES: u64 = 100 * 1024 * 1024 * 1024;
+pub(super) const MAX_FOLDER_FILES: u16 = 2000;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -123,7 +124,7 @@ impl FolderFields {
     pub(crate) fn checked_path(&self, name: &str, size: u64) -> Result<Option<&str>, &'static str> {
         match (&self.relative_path, &self.folder_id, self.folder_count) {
             (None, None, None) => Ok(None),
-            (Some(path), Some(id), Some(1..=100))
+            (Some(path), Some(id), Some(1..=MAX_FOLDER_FILES))
                 if size <= MAX_FOLDER_BYTES
                     && Uuid::parse_str(id).is_ok_and(|uuid| uuid.to_string() == *id)
                     && path.encode_utf16().count() <= 512

@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import { ChunkUploadError } from '../../api/uploadApi.ts';
 import { folderManifest } from './folderService.ts';
+import { MAX_FOLDER_FILES } from '../../lib/folderPath.mjs';
 import {
   UploadCancelledError,
   advanceUploadQueue,
@@ -34,9 +35,9 @@ test('folder selection validates the complete tree before upload and preserves n
     [item('a/b'), item('c/b')], [item('a/b', 100 * 1024 ** 3), item('a/c', 1)]]) {
     assert.throws(() => folderManifest(invalid));
   }
-  const many = Array.from({length: 101}, (_, i) => item(`文件夹/文件${i}`));
-  assert.equal(folderManifest(many.slice(0, 100)).count, 100);
-  assert.throws(() => folderManifest(many), /100/);
+  const many = Array.from({length: MAX_FOLDER_FILES + 1}, (_, i) => item(`文件夹/文件${i}`));
+  assert.equal(folderManifest(many.slice(0, MAX_FOLDER_FILES)).count, MAX_FOLDER_FILES);
+  assert.throws(() => folderManifest(many), new RegExp(String(MAX_FOLDER_FILES)));
 });
 
 function incomplete(offset = 0) {

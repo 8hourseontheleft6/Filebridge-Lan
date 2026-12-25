@@ -131,6 +131,7 @@ pub(super) async fn create_token_for(
     state: &HubState,
     ttl: Duration,
     device_fingerprint: Option<String>,
+    device_label: Option<String>,
 ) -> (String, u64) {
     let token = identity::b64(&identity::random_bytes::<32>());
     let expires_at = Instant::now() + ttl;
@@ -145,6 +146,7 @@ pub(super) async fn create_token_for(
         token: token.clone(),
         expires_at,
         device_fingerprint,
+        device_label,
     });
     (token, expires_ms)
 }
@@ -367,6 +369,10 @@ pub(super) async fn decide_connect_request(
                 .client_identity
                 .as_ref()
                 .map(|client| client.fingerprint.clone()),
+            request
+                .client_identity
+                .as_ref()
+                .map(|_| request.name.clone()),
         )
         .await;
         if let Some(client) = request.client_identity.as_ref() {

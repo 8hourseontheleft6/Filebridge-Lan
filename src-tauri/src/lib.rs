@@ -7,6 +7,7 @@ pub mod identity;
 pub mod lan_service;
 pub mod network_profile;
 pub mod peer_connect;
+pub mod portable;
 mod peer_downloads;
 pub mod single_instance;
 
@@ -33,10 +34,23 @@ fn resolve_dist(app: &tauri::AppHandle) -> PathBuf {
         }
     }
 
+    if let Ok(executable) = std::env::current_exe() {
+        if let Some(directory) = executable.parent() {
+            for candidate in [directory.join("dist"), directory.join("resources").join("dist")] {
+                if candidate.join("index.html").exists() {
+                    return candidate;
+                }
+            }
+        }
+    }
+
     dev
 }
 
 fn resolve_data_dir(app: &tauri::AppHandle) -> PathBuf {
+    if let Some(portable) = portable::data_dir() {
+        return portable;
+    }
     let base = app
         .path()
         .download_dir()
@@ -100,6 +114,7 @@ pub fn run() {
         std::process::exit(0);
     }
     configure_webrtc_webview2();
+    portable::configure_webview2_user_data_dir();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())

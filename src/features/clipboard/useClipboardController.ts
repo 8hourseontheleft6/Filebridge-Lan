@@ -7,7 +7,12 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import type { ClipboardResult, ClipboardSnapshot } from './types';
+import type {
+  ClipboardHistoryEntry,
+  ClipboardHistoryResponse,
+  ClipboardResult,
+  ClipboardSnapshot,
+} from './types';
 import {
   createClipboardService,
   hashClipboardText,
@@ -42,6 +47,11 @@ export interface ClipboardController {
   busy: boolean;
   action: Action | null;
   copied: boolean;
+  copiedHistoryId: string;
+  history: ClipboardHistoryEntry[];
+  historyLimits: Pick<ClipboardHistoryResponse, 'maxItems' | 'maxTotalBytes'>;
+  historyLoading: boolean;
+  historyBusy: boolean;
   notice: string;
   error: string;
   dismissNotice(): void;
@@ -53,6 +63,9 @@ export interface ClipboardController {
   send(text: string): Promise<boolean>;
   clear(): Promise<boolean>;
   copyLatest(): Promise<boolean>;
+  copyHistory(entry: ClipboardHistoryEntry): Promise<boolean>;
+  clearHistory(): Promise<boolean>;
+  refreshHistory(): Promise<void>;
   /** Reads the clipboard (desktop command or browser API) into the draft. */
   readClipboard(): Promise<ClipboardResult<string> | null>;
   retry(): void;
@@ -74,6 +87,11 @@ export function useClipboardController({
   const [loadError, setLoadError] = useState('');
   const [resuming, setResuming] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [copiedHistoryId, setCopiedHistoryId] = useState('');
+  const [history, setHistory] = useState<ClipboardHistoryEntry[]>([]);
+  const [historyLimits, setHistoryLimits] = useState({ maxItems: 50, maxTotalBytes: 4 * 1024 * 1024 });
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyBusy, setHistoryBusy] = useState(false);
   const [resetKey, setResetKey] = useState(0);
   const snapshotRef = useRef<ClipboardSnapshot | null>(null);
   const lastSystemHashRef = useRef('');
@@ -86,6 +104,10 @@ export function useClipboardController({
   const refreshAfterAction = useRef(false);
   const loadRevision = useRef(0);
   const copiedTimerRef = useRef<number | null>(null);
+  const historyTimerRef = useRef<number | null>(null);
+  const historyRequestRef = useRef<AbortController | null>(null);
+  const historyLoadedRef = useRef(false);
+  const historyRevisionRef = useRef(0);
 
   const paused = !token || publicPaused || online !== true;
   const enabled = !paused && Boolean(snapshot?.enabled);
@@ -117,12 +139,48 @@ export function useClipboardController({
     setError('');
     setLoadError(message);
     setResetKey((value) => value + 1);
+    historyRequestRef.current?.abort();
+    historyRequestRef.current = null;
+    historyLoadedRef.current = false;
+    historyRevisionRef.current++;
+    setHistory([]);
+    setCopiedHistoryId('');
   }, []);
 
   const cancelLoad = useCallback(() => {
     activeLoad.current?.abort();
     activeLoad.current = null;
   }, []);
+
+  const loadHistory = useCallback(async () => {
+    if (paused || !token) return;
+    historyRequestRef.current?.abort();
+    const request = new AbortController();
+    historyRequestRef.current = request;
+    const revision = ++historyRevisionRef.current;
+    const session = sessionRevision.current;
+    setHistoryLoading(true);
+    const result = await clipboard.loadHistory(token, request.signal);
+    if (historyRequestRef.current !== request) return;
+    historyRequestRef.current = null;
+    if (revision !== historyRevisionRef.current || session !== sessionRevision.current) return;
+    setHistoryLoading(false);
+    if (result.ok) {
+      historyLoadedRef.current = true;
+      setHistory(result.value.items);
+      setHistoryLimits({
+        maxItems: result.value.maxItems,
+        maxTotalBytes: result.value.maxTotalBytes,
+      });
+      return;
+    }
+    if (result.dropsText) {
+      setHistory([]);
+      historyLoadedRef.current = false;
+    } else {
+      setError(result.message);
+    }
+  }, [clipboard, paused, token]);
 
   const load = useCallback(async () => {
     if (paused || activeLoad.current || pendingAction.current || (!desktop && document.hidden)) return;
@@ -135,7 +193,13 @@ export function useClipboardController({
     if (revision !== loadRevision.current) return;
     setResuming(false);
     if (result.ok) {
+      const previous = snapshotRef.current;
+      const changed = !previous
+        || previous.revision !== result.value.revision
+        || previous.enabled !== result.value.enabled
+        || previous.hash !== result.value.hash;
       applySnapshot(result.value);
+      if (changed || !historyLoadedRef.current) void loadHistory();
       return;
     }
     if (result.dropsText) {
@@ -143,7 +207,7 @@ export function useClipboardController({
       return;
     }
     setLoadError(result.message);
-  }, [applySnapshot, clipboard, desktop, dropText, paused, token]);
+  }, [applySnapshot, clipboard, desktop, dropText, loadHistory, paused, token]);
 
   // A new connection must never inherit the previous one's text.
   useEffect(() => {
@@ -291,6 +355,7 @@ export function useClipboardController({
       }
       if (systemHash !== null) lastSystemHashRef.current = systemHash;
       applySnapshot(result.value);
+      void loadHistory();
       if (kind === 'toggle') return result.value.enabled;
       if (!draftChanged.current) setNotice(kind === 'clear' ? '已清空共享文字' : '已发送到当前连接');
       return true;
@@ -304,7 +369,7 @@ export function useClipboardController({
         }
       }
     }
-  }, [applySnapshot, canToggle, cancelLoad, clipboard, desktop, dropText, enabled, load, paused, snapshot, stale, token]);
+  }, [applySnapshot, canToggle, cancelLoad, clipboard, desktop, dropText, enabled, load, loadHistory, paused, snapshot, stale, token]);
 
   const copyLatest = useCallback(async () => {
     if (!text || !enabled || paused || stale) return false;
@@ -326,10 +391,53 @@ export function useClipboardController({
     return true;
   }, [clipboard, desktop, enabled, paused, stale, text]);
 
+  const copyHistory = useCallback(async (entry: ClipboardHistoryEntry) => {
+    if (!enabled || paused || stale) return false;
+    setCopiedHistoryId('');
+    setError('');
+    setNotice('');
+    const result = await clipboard.copyText(desktop, entry.text);
+    if (!result.ok) {
+      setError(result.message);
+      return false;
+    }
+    if (desktop && entry.hash) lastSystemHashRef.current = entry.hash;
+    setCopiedHistoryId(entry.id);
+    if (historyTimerRef.current !== null) window.clearTimeout(historyTimerRef.current);
+    historyTimerRef.current = window.setTimeout(() => setCopiedHistoryId(''), COPIED_RESET_MS);
+    return true;
+  }, [clipboard, desktop, enabled, paused, stale]);
+
+  const clearHistory = useCallback(async () => {
+    if (paused || historyBusy) return false;
+    setHistoryBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await clipboard.clearHistory(token);
+      if (!result.ok) {
+        setError(result.message);
+        return false;
+      }
+      setHistory(result.value.items);
+      setHistoryLimits({
+        maxItems: result.value.maxItems,
+        maxTotalBytes: result.value.maxTotalBytes,
+      });
+      setCopiedHistoryId('');
+      setNotice('已清空共享历史');
+      return true;
+    } finally {
+      setHistoryBusy(false);
+    }
+  }, [clipboard, historyBusy, paused, token]);
+
   useEffect(() => {
     setCopied(false);
+    setCopiedHistoryId('');
     return () => {
       if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+      if (historyTimerRef.current !== null) window.clearTimeout(historyTimerRef.current);
     };
   }, [text, resetKey]);
 
@@ -357,6 +465,11 @@ export function useClipboardController({
     busy: action !== null,
     action,
     copied,
+    copiedHistoryId,
+    history,
+    historyLimits,
+    historyLoading,
+    historyBusy,
     notice,
     error: loadError || error,
     dismissNotice: () => {
@@ -369,6 +482,9 @@ export function useClipboardController({
     send: value => runAction('send', value),
     clear: () => runAction('clear'),
     copyLatest,
+    copyHistory,
+    clearHistory,
+    refreshHistory: loadHistory,
     readClipboard,
     retry,
   };

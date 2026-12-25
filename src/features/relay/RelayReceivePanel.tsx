@@ -51,11 +51,8 @@ export function RelayReceivePanel({
 }: RelayReceivePanelProps) {
   return (
     <div className="relay-receive">
-      <p className="hint">
-        收到完整链接时，传输码、解密 key 和 downloadToken 会自动填入；也可以手动粘贴。
-      </p>
       <details className="relay-details relay-manual" open={autoOpen || undefined}>
-        <summary>手动连接 / 查看链接详情</summary>
+        <summary>手动输入 / 链接详情</summary>
         <div className="relay-manual-body">
           <label className="field-label" htmlFor="relay-code">传输码</label>
           <input
@@ -68,7 +65,7 @@ export function RelayReceivePanel({
             spellCheck={false}
             autoComplete="off"
           />
-          <label className="field-label" htmlFor="relay-key">解密 key（链接 # 后）</label>
+          <label className="field-label" htmlFor="relay-key">解密 key</label>
           <input
             id="relay-key"
             className="input relay-key"
@@ -78,7 +75,7 @@ export function RelayReceivePanel({
             spellCheck={false}
             autoComplete="off"
           />
-          <label className="field-label" htmlFor="relay-token">downloadToken（链接 # 后）</label>
+          <label className="field-label" htmlFor="relay-token">downloadToken</label>
           <input
             id="relay-token"
             className="input relay-key"
@@ -88,7 +85,7 @@ export function RelayReceivePanel({
             spellCheck={false}
             autoComplete="off"
           />
-          <label className="field-label" htmlFor="relay-hash">文件 SHA-256（链接 # 后）</label>
+          <label className="field-label" htmlFor="relay-hash">SHA-256</label>
           <input
             id="relay-hash"
             className="input relay-key"
@@ -104,7 +101,7 @@ export function RelayReceivePanel({
             onClick={onLoadMeta}
             disabled={loadingMeta || !receiveCode.trim() || !receiveToken.trim()}
           >
-            {loadingMeta ? '查询中…' : '查询文件'}
+            {loadingMeta ? '查询中…' : '查询'}
           </button>
         </div>
       </details>
@@ -129,7 +126,7 @@ export function RelayReceivePanel({
       {receiving && progress && (
         <div className="upload-card">
           <div className="upload-head">
-            <span className="file-name">🔓 下载解密 {meta?.name}</span>
+            <span className="file-name">下载并解密 {meta?.name}</span>
             <strong className="upload-percent">{percent}%</strong>
           </div>
           <div className="progress-bar" role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
@@ -144,7 +141,7 @@ export function RelayReceivePanel({
         </div>
       )}
 
-      {saved && <p className="hint relay-saved">已触发浏览器下载，请查看下载列表。</p>}
+      {saved && <p className="hint relay-saved">已请求下载，请查看浏览器下载列表。</p>}
     </div>
   );
 }

@@ -297,6 +297,7 @@ pub(super) async fn auto_connect(
         &state,
         AUTO_TOKEN_TTL,
         Some(challenge.client_identity.fingerprint.clone()),
+        None,
     )
     .await;
     let (ciphertext, nonce) = identity::encrypt_session_token(

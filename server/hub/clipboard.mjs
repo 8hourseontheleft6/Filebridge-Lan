@@ -1,21 +1,59 @@
 /**
- * Filebridge-Lan - Node Hub clipboard.
- *
- * In-memory text clipboard with a 256 KiB cap, per-IP/global write throttling,
- * SHA-256 dedupe and host-only enable/disable. Mirrors
- * src-tauri/src/hub/clipboard.rs; the text itself is never logged.
+ * Filebridge-Lan - Node Hub clipboard and persistent shared-text history.
+ * Mirrors src-tauri/src/hub/clipboard.rs; existing /api/clipboard behavior is
+ * preserved and history is exposed through additive endpoints.
  */
 
 import crypto from 'node:crypto';
+import fsp from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 
 import {
   CLIPBOARD_MAX_BYTES,
   CLIPBOARD_MAX_WRITES_PER_IP,
   CLIPBOARD_MAX_WRITES_PER_WINDOW,
   CLIPBOARD_WINDOW_MS,
+  DATA_DIR,
   state,
 } from './state.mjs';
 import { isLoopback, readJson, sendJson } from './http.mjs';
+
+export const CLIPBOARD_HISTORY_MAX_ITEMS = 50;
+export const CLIPBOARD_HISTORY_MAX_TOTAL_BYTES = 4 * 1024 * 1024;
+const HISTORY_PATH = path.join(DATA_DIR, 'clipboard-history.json');
+
+function localDeviceName() {
+  try { return os.hostname() || '本机'; }
+  catch { return '本机'; }
+}
+
+function sourceDevice(req, source) {
+  if (isLoopback(req)) {
+    return { id: 'local', name: localDeviceName(), kind: 'local' };
+  }
+  const auth = req.filebridgeAuth;
+  if (auth?.deviceFingerprint) {
+    const record = state.trust?.get(auth.deviceFingerprint);
+    return {
+      id: auth.deviceFingerprint,
+      name: record?.name || auth.deviceLabel || '已匹配电脑',
+      kind: 'desktop',
+    };
+  }
+  if (auth?.deviceLabel) {
+    return {
+      id: `session:${auth.deviceLabel}`,
+      name: auth.deviceLabel,
+      kind: 'browser',
+    };
+  }
+  return {
+    id: 'remote',
+    name: '连接设备',
+    kind: source === 'phone' ? 'browser' : 'device',
+  };
+}
 
 export function clipboardSnapshot() {
   const clipboard = state.clipboard;
@@ -26,8 +64,69 @@ export function clipboardSnapshot() {
     updatedAt: clipboard.enabled ? clipboard.updatedAt : null,
     revision: clipboard.revision,
     source: clipboard.enabled ? clipboard.source : null,
+    sourceDevice: clipboard.enabled ? clipboard.sourceDevice : null,
     maxBytes: CLIPBOARD_MAX_BYTES,
   };
+}
+
+function historyResponse() {
+  return {
+    items: state.clipboard.history,
+    maxItems: CLIPBOARD_HISTORY_MAX_ITEMS,
+    maxTotalBytes: CLIPBOARD_HISTORY_MAX_TOTAL_BYTES,
+  };
+}
+
+export async function loadClipboardHistory() {
+  try {
+    const items = JSON.parse(await fsp.readFile(HISTORY_PATH, 'utf8'));
+    if (!Array.isArray(items)) return [];
+    const valid = items.filter((item) => item && typeof item.text === 'string'
+      && Buffer.byteLength(item.text, 'utf8') <= CLIPBOARD_MAX_BYTES
+      && typeof item.hash === 'string' && item.hash);
+    while (valid.length > CLIPBOARD_HISTORY_MAX_ITEMS
+      || valid.reduce((sum, item) => sum + Buffer.byteLength(item.text, 'utf8'), 0) > CLIPBOARD_HISTORY_MAX_TOTAL_BYTES) {
+      valid.pop();
+    }
+    return valid;
+  } catch {
+    return [];
+  }
+}
+
+async function persistHistory() {
+  const temp = `${HISTORY_PATH}.tmp-${crypto.randomUUID()}`;
+  try {
+    await fsp.mkdir(DATA_DIR, { recursive: true });
+    await fsp.writeFile(temp, JSON.stringify(state.clipboard.history, null, 2), 'utf8');
+    await fsp.rename(temp, HISTORY_PATH);
+  } catch {
+    await fsp.rm(temp, { force: true }).catch(() => {});
+  }
+}
+
+function appendHistory(text, hash, source, device, now) {
+  const history = state.clipboard.history;
+  let entry = history.find((item) => item.hash === hash);
+  if (entry) {
+    history.splice(history.indexOf(entry), 1);
+    entry = { ...entry, text, source, sourceDevice: device, lastSeenAt: now };
+  } else {
+    entry = {
+      id: crypto.randomUUID(),
+      text,
+      hash,
+      source,
+      sourceDevice: device,
+      firstSeenAt: now,
+      lastSeenAt: now,
+    };
+  }
+  history.unshift(entry);
+  while (history.length > CLIPBOARD_HISTORY_MAX_ITEMS
+    || history.reduce((sum, item) => sum + Buffer.byteLength(item.text, 'utf8'), 0) > CLIPBOARD_HISTORY_MAX_TOTAL_BYTES) {
+    history.pop();
+  }
 }
 
 export function clipboardRateLimited(ip) {
@@ -57,6 +156,7 @@ export function clearClipboard() {
   clipboard.hash = null;
   clipboard.updatedAt = null;
   clipboard.source = null;
+  clipboard.sourceDevice = null;
   clipboard.revision += 1;
 }
 
@@ -77,12 +177,26 @@ export async function handleClipboardEnabled(req, res) {
     return;
   }
   state.clipboard.enabled = body.enabled;
-  if (!body.enabled) clearClipboard();
+  if (!body.enabled) {
+    clearClipboard();
+    state.clipboard.history = [];
+    await persistHistory();
+  }
   sendJson(res, 200, clipboardSnapshot());
 }
 
 export function handleClipboardGet(res) {
   sendJson(res, 200, clipboardSnapshot());
+}
+
+export function handleClipboardHistoryGet(res) {
+  sendJson(res, 200, historyResponse());
+}
+
+export async function handleClipboardHistoryClear(req, res) {
+  state.clipboard.history = [];
+  await persistHistory();
+  sendJson(res, 200, historyResponse());
 }
 
 export async function handleClipboardWrite(req, res) {
@@ -110,20 +224,24 @@ export async function handleClipboardWrite(req, res) {
     sendJson(res, 413, { error: '文本超过 256 KiB 限制', code: 'clipboard_too_large' });
     return;
   }
+  const source = isLoopback(req) ? 'desktop' : 'phone';
+  const device = sourceDevice(req, source);
   const hash = clipboardHash(body.text);
+  const now = Date.now();
   if (hash !== state.clipboard.hash) {
     state.clipboard.text = body.text;
     state.clipboard.hash = hash;
-    state.clipboard.updatedAt = Date.now();
-    // Derived from the socket, never from the client: a remote caller must not
-    // be able to claim "desktop" and suppress the host's clipboard write.
-    state.clipboard.source = isLoopback(req) ? 'desktop' : 'phone';
+    state.clipboard.updatedAt = now;
+    state.clipboard.source = source;
+    state.clipboard.sourceDevice = device;
     state.clipboard.revision += 1;
   }
+  appendHistory(body.text, hash, source, device, now);
+  await persistHistory();
   sendJson(res, 200, clipboardSnapshot());
 }
 
-export function handleClipboardDelete(res) {
+export async function handleClipboardDelete(req, res) {
   clearClipboard();
   sendJson(res, 200, clipboardSnapshot());
 }

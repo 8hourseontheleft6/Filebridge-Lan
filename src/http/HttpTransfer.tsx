@@ -9,6 +9,10 @@ import { useFilesController } from '../features/files/useFilesController';
 import type { HubFile } from '../features/files/types';
 import { useUploadController } from '../features/uploads/useUploadController';
 import { folderManifest } from '../features/uploads/folderService';
+import {
+  collectDroppedEntries,
+  type DropFileSystemEntry,
+} from '../features/uploads/folderDrop';
 import { useDownloadController } from '../features/downloads/useDownloadController';
 import type { ActiveDownload } from '../features/downloads/types';
 import { useHubConnection } from '../features/connection/useHubConnection';
@@ -18,7 +22,7 @@ import { JoinQr } from '../components/JoinQr';
 import { InfoTip } from '../components/InfoTip';
 import { Icon } from '../components/Icon';
 import { FileListCard } from '../components/FileListCard';
-import { BrowserInbox, InboxSender } from '../components/BrowserInbox';
+import { BrowserInbox } from '../components/BrowserInbox';
 import { TransferProgress } from '../components/TransferProgress';
 import { PairingDetails } from '../components/PairingDetails';
 import { confirmedPercent, shouldShowLiveUpload } from '../lib/uploadOffsets';
@@ -27,12 +31,18 @@ import { ConnectPanel } from './ConnectPanel';
 import { NearbyComputers } from './NearbyComputers';
 import type { NearbyPeer } from '../features/connection/types';
 import { ClipboardPanel } from './ClipboardPanel';
+import { ConfirmDialog } from '../components/AppDialog';
 
 interface ToastState {
   text: string;
   kind: 'success' | 'error' | 'info';
   path?: string;
 }
+
+type BusinessConfirm =
+  | { kind: 'rotate' }
+  | { kind: 'delete-file'; id: string; label: string }
+  | { kind: 'delete-selected'; count: number };
 
 function needsSequentialFilePicker(): boolean {
   if (isIosDevice()) return true;
@@ -59,6 +69,7 @@ export function HttpTransfer({ lanService = null, networkBlocked = false, showHa
   const [dragging, setDragging] = useState(false);
   const [dropLeaving, setDropLeaving] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
+  const [businessConfirm, setBusinessConfirm] = useState<BusinessConfirm | null>(null);
   const [showCode, setShowCode] = useState(false);
   const [pairingOpen, setPairingOpen] = useState(false);
   const [refreshSpinning, setRefreshSpinning] = useState(false);
@@ -121,6 +132,8 @@ export function HttpTransfer({ lanService = null, networkBlocked = false, showHa
   setOnlineRef.current = setOnline;
 
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const [folderScanStatus, setFolderScanStatus] = useState('');
+  const folderDropBusyRef = useRef(false);
   const folderEnabled = info?.folderTransfer === true && 'webkitdirectory' in HTMLInputElement.prototype;
   const needsPicker = needsSequentialFilePicker();
 
@@ -345,11 +358,14 @@ export function HttpTransfer({ lanService = null, networkBlocked = false, showHa
     if (unlocked) setOnline(true);
   }, [filesState.probeWithToken, session.unlock]);
 
-  const rotatePairing = useCallback(async () => {
-    if (!window.confirm('重新生成配对码会使所有手机连接失效，确定继续？')) return;
+  const rotatePairingNow = useCallback(async () => {
     const rotated = await session.rotatePairing();
     if (rotated) filesState.reset();
   }, [filesState.reset, session.rotatePairing]);
+
+  const rotatePairing = useCallback(() => {
+    setBusinessConfirm({ kind: 'rotate' });
+  }, []);
 
   const handleFiles = useCallback(async (fileList: FileList | File[]) => {
     const selected = Array.from(fileList);
@@ -406,8 +422,7 @@ export function HttpTransfer({ lanService = null, networkBlocked = false, showHa
     void handleFiles(selected);
   }, [handleFiles, pendingFiles]);
 
-  const deleteFile = useCallback(async (id: string) => {
-    if (!window.confirm('确定从电脑上删除这个文件？')) return;
+  const deleteFileNow = useCallback(async (id: string) => {
     const result = await filesState.deleteOne(id);
     if (result.kind === 'unauthorized') {
       session.expireToken('授权已过期，请在“连接详情”里重新配对');
@@ -420,12 +435,19 @@ export function HttpTransfer({ lanService = null, networkBlocked = false, showHa
     await refresh();
   }, [filesState.deleteOne, refresh, session.expireToken]);
 
-  const deleteSelected = useCallback(async () => {
+  const deleteFile = useCallback((id: string) => {
+    const file = files.find((item) => item.id === id);
+    setBusinessConfirm({
+      kind: 'delete-file',
+      id,
+      label: file?.relativePath || file?.name || '这个文件',
+    });
+  }, [files]);
+
+  const deleteSelectedNow = useCallback(async () => {
     if (batchDeleting || batchSaving || selectedIds.size === 0) return;
     const targets = files.filter((file) => selectedIds.has(file.id));
     if (targets.length === 0) return;
-    if (!window.confirm(`确定从电脑上删除 ${targets.length} 个文件？此操作不可恢复。`)) return;
-
     const result = await filesState.deleteSelected();
     if (result.kind === 'skipped') return;
     if (result.kind === 'unauthorized') {
@@ -439,6 +461,22 @@ export function HttpTransfer({ lanService = null, networkBlocked = false, showHa
     }
     await refresh();
   }, [batchDeleting, batchSaving, files, filesState.deleteSelected, refresh, selectedIds, session.expireToken]);
+
+  const deleteSelected = useCallback(() => {
+    if (batchDeleting || batchSaving || selectedIds.size === 0) return;
+    const count = files.filter((file) => selectedIds.has(file.id)).length;
+    if (count === 0) return;
+    setBusinessConfirm({ kind: 'delete-selected', count });
+  }, [batchDeleting, batchSaving, files, selectedIds]);
+
+  const confirmBusinessAction = useCallback(() => {
+    const action = businessConfirm;
+    setBusinessConfirm(null);
+    if (!action) return;
+    if (action.kind === 'rotate') void rotatePairingNow();
+    else if (action.kind === 'delete-file') void deleteFileNow(action.id);
+    else void deleteSelectedNow();
+  }, [businessConfirm, deleteFileNow, deleteSelectedNow, rotatePairingNow]);
 
   const toggleSelected = filesState.toggleSelected;
 
@@ -493,8 +531,38 @@ export function HttpTransfer({ lanService = null, networkBlocked = false, showHa
       if (!hasFiles(event)) return;
       event.preventDefault();
       if (online === false) return;
-      if (Array.from(event.dataTransfer?.items ?? []).some(item => item.webkitGetAsEntry?.()?.isDirectory)) {
-        setError(folderEnabled ? '请用文件列表上方的“上传文件夹”按钮选择目录' : '当前环境不支持文件夹上传，请选择单个文件');
+      const entries = Array.from(event.dataTransfer?.items ?? [])
+        .map((item) => item.webkitGetAsEntry?.() as DropFileSystemEntry | null)
+        .filter((entry): entry is DropFileSystemEntry => Boolean(entry));
+      if (entries.some((entry) => entry.isDirectory)) {
+        if (!folderEnabled) {
+          setError('当前环境不支持文件夹上传，请选择普通文件');
+          return;
+        }
+        if (pendingFiles.length) {
+          setError('请先上传或清空待上传的文件');
+          return;
+        }
+        if (folderDropBusyRef.current) return;
+        folderDropBusyRef.current = true;
+        setError('');
+        setFolderScanStatus('正在读取文件夹…');
+        void collectDroppedEntries(entries, ({ count }) => {
+          setFolderScanStatus(`正在读取文件夹… 已发现 ${count} 个文件`);
+        }).then((result) => {
+          if (result.kind !== 'folder') {
+            setError('没有可上传的文件夹');
+            return;
+          }
+          folderManifest(result.files);
+          setPendingFiles(result.files);
+          setError('');
+        }).catch((reason) => {
+          setError(reason instanceof Error ? reason.message : String(reason));
+        }).finally(() => {
+          folderDropBusyRef.current = false;
+          setFolderScanStatus('');
+        });
         return;
       }
       if (pendingFiles.length) {
@@ -872,9 +940,6 @@ export function HttpTransfer({ lanService = null, networkBlocked = false, showHa
           </button>
         </div>
       )}
-      {online === true && token && !publicPaused && desktop && files.some((file) => selectedIds.has(file.id)) && (
-        <InboxSender key={token} token={token} fileIds={files.filter((file) => selectedIds.has(file.id)).map((file) => file.id)} />
-      )}
       {online === true && token && !desktop && window.parent === window && (
         <BrowserInbox key={token} token={token} download={(targets) => void saveSelectedAction(targets)} />
       )}
@@ -887,11 +952,13 @@ export function HttpTransfer({ lanService = null, networkBlocked = false, showHa
           allSelected={allSelected}
           online={online}
           desktop={desktop}
+          inboxToken={token}
           needsPicker={needsPicker}
           nativePeerBatch={nativePeerBatch}
           pendingFiles={pendingFiles}
           refreshSpinning={refreshSpinning}
           error={error}
+          scanStatus={folderScanStatus}
           savingId={savingId}
           batchSaving={batchSaving}
           batchDeleting={batchDeleting}
@@ -1030,8 +1097,8 @@ export function HttpTransfer({ lanService = null, networkBlocked = false, showHa
         <div className={`drop-overlay${dropLeaving ? ' is-leaving' : ''}`} role="status">
           <div className="drop-overlay-card">
             <span className="drop-overlay-icon" aria-hidden><Icon name="plus" size={20} /></span>
-            <strong>松开即可上传</strong>
-            <span>窗口任意位置都可以放下文件</span>
+            <strong>松开即可添加</strong>
+            <span>支持普通文件和文件夹</span>
           </div>
         </div>
       )}
@@ -1080,6 +1147,24 @@ export function HttpTransfer({ lanService = null, networkBlocked = false, showHa
           </button>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(businessConfirm)}
+        title={businessConfirm?.kind === 'rotate'
+          ? '重新生成配对码？'
+          : businessConfirm?.kind === 'delete-selected'
+            ? `删除所选 ${businessConfirm.count} 个文件？`
+            : '删除这个文件？'}
+        message={businessConfirm?.kind === 'rotate'
+          ? '重新生成后，所有手机和旧连接都会失效，需要使用新配对码重新连接。'
+          : businessConfirm?.kind === 'delete-selected'
+            ? '文件会从电脑上删除，此操作不可恢复。'
+            : `将从电脑上删除「${businessConfirm && 'label' in businessConfirm ? businessConfirm.label : '这个文件'}」，此操作不可恢复。`}
+        confirmLabel={businessConfirm?.kind === 'rotate' ? '重新生成' : '删除'}
+        danger={businessConfirm?.kind !== 'rotate'}
+        onConfirm={confirmBusinessAction}
+        onCancel={() => setBusinessConfirm(null)}
+      />
 
       {online === true && isViteDev && (
         <p className="hint vite-hint">当前页面来自 Vite；生产环境可直接用上面的 Hub 地址访问。</p>

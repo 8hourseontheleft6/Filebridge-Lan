@@ -100,6 +100,8 @@ export const state = {
     updatedAt: null,
     revision: 0,
     source: null,
+    sourceDevice: null,
+    history: [],
   },
   clipboardWrites: { global: [], byIp: new Map() },
 };

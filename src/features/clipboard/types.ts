@@ -3,7 +3,12 @@
  */
 import type { ClipboardSnapshot } from '../../api/clipboardApi';
 
-export type { ClipboardSnapshot };
+export type {
+  ClipboardHistoryEntry,
+  ClipboardHistoryResponse,
+  ClipboardSnapshot,
+  ClipboardSourceDevice,
+} from '../../api/clipboardApi';
 
 /** Outcome of a user or polling action that may fail with a mapped message. */
 export type ClipboardResult<T> =

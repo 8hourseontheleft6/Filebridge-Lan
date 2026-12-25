@@ -44,7 +44,7 @@ export function NearbyComputers({
       <div className="card-head">
         <div>
           <h2>附近电脑</h2>
-          <p>自动发现同网段的 Filebridge 电脑。</p>
+          <p>同网段已启动的 Filebridge 电脑。</p>
         </div>
         <div className="card-actions">
           {controller.peers.length > 0 && <span className="count-badge">{controller.peers.length}</span>}
@@ -63,28 +63,29 @@ export function NearbyComputers({
       {controller.scanning ? (
         <div className="nearby-empty">
           <span className="loading-dot" />
-          <span>正在启动发现服务…</span>
+          <span>正在查找电脑…</span>
         </div>
       ) : serviceError ? (
         <div className="nearby-empty nearby-error">
           <span>{serviceError}</span>
-          <span>请用局域网 IP、扫码或手动配对继续。</span>
+          <span>可用 IP 或配对码连接。</span>
         </div>
       ) : controller.peers.length === 0 && peerRows.length === 0 ? (
         <div className="nearby-empty">
-          <span>暂未发现其他电脑 · 确认同一子网且为专用网络</span>
+          <span>暂未发现其他电脑</span>
         </div>
       ) : (
         <div className="nearby-list">
           {peerRows.map(({ key, item: peer, leaving }) => {
             const session = peerConnect.sessions[peer.id];
             const ready = Boolean(session && session.expiresAt > Date.now() + 5_000);
+            const displayName = peer.name?.trim() || '未命名电脑';
             return (
               <div className={`reveal${leaving ? ' is-leaving' : ''}`} key={key} aria-hidden={leaving || undefined}>
                 <div className="nearby-row">
                   <span className="nearby-icon" aria-hidden><Icon name="device" size={16} /></span>
                   <div className="nearby-main">
-                    <strong>{peer.name}</strong>
+                    <strong title={displayName}>{displayName}</strong>
                     <span>{peer.ip}:{peer.port} · v{peer.version}</span>
                   </div>
                   {activePeerId === peer.id ? (
@@ -103,6 +104,7 @@ export function NearbyComputers({
                       <button
                         type="button"
                         className="btn btn-primary btn-small"
+                        aria-label={`${ready ? '打开' : '连接'} ${displayName}`}
                         onClick={() => {
                           if (ready && session) onConnect(peer, session);
                           else void peerConnect.connect(peer);
@@ -121,7 +123,7 @@ export function NearbyComputers({
       )}
 
       {!controller.scanning && !serviceError && currentError && (
-        <p className="nearby-warning">当前发现错误：{currentError}</p>
+        <p className="nearby-warning">发现异常：{currentError}</p>
       )}
       {peerConnect.error && (
         <p className="nearby-warning nearby-connect-error" role="status">

@@ -361,7 +361,17 @@ async function runContract(hub) {
   expectStatus(write, 200, 'clipboard write');
   assert.equal(write.json.text, 'contract text');
   assert.equal(write.json.source, 'desktop');
+  assert.equal(write.json.sourceDevice.kind, 'local');
+  assert.equal(typeof write.json.sourceDevice.name, 'string');
   assert.match(write.json.hash, /^[0-9a-f]{64}$/);
+
+  const historyOne = await request(hub.base, '/api/clipboard/history', { headers: auth });
+  expectStatus(historyOne, 200, 'clipboard history initial');
+  assert.equal(historyOne.json.items.length, 1);
+  assert.equal(historyOne.json.items[0].text, 'contract text');
+  assert.equal(historyOne.json.items[0].sourceDevice.kind, 'local');
+  assert.equal(historyOne.json.maxItems, 50);
+  assert.ok(historyOne.json.maxTotalBytes >= 4 * 1024 * 1024);
 
   const duplicateWrite = await jsonRequest(hub.base, '/api/clipboard', {
     headers: auth,
@@ -369,6 +379,24 @@ async function runContract(hub) {
   });
   expectStatus(duplicateWrite, 200, 'clipboard duplicate');
   assert.equal(duplicateWrite.json.revision, write.json.revision);
+  const historyDeduped = await request(hub.base, '/api/clipboard/history', { headers: auth });
+  expectStatus(historyDeduped, 200, 'clipboard history dedupe');
+  assert.equal(historyDeduped.json.items.length, 1, 'same text must not duplicate history');
+
+  const secondWrite = await jsonRequest(hub.base, '/api/clipboard', {
+    headers: auth,
+    body: { text: 'contract text 2' },
+  });
+  expectStatus(secondWrite, 200, 'clipboard second write');
+  const historyTwo = await request(hub.base, '/api/clipboard/history', { headers: auth });
+  expectStatus(historyTwo, 200, 'clipboard history two');
+  assert.deepEqual(historyTwo.json.items.map((item) => item.text), ['contract text 2', 'contract text']);
+  expectStatus(await request(hub.base, '/api/clipboard', { method: 'DELETE', headers: auth }), 200, 'clear current clipboard');
+  const historyAfterCurrentClear = await request(hub.base, '/api/clipboard/history', { headers: auth });
+  assert.equal(historyAfterCurrentClear.json.items.length, 2, 'clearing latest text keeps history');
+  const historyCleared = await request(hub.base, '/api/clipboard/history', { method: 'DELETE', headers: auth });
+  expectStatus(historyCleared, 200, 'clear clipboard history');
+  assert.deepEqual(historyCleared.json.items, []);
 
   const tooLarge = await jsonRequest(hub.base, '/api/clipboard', {
     headers: auth,
@@ -876,7 +904,7 @@ async function checkFolders(hub, headers) {
     `a:b/${name}`, `a\u202e/${name}`, `a\0b/${name}`, `${'a/'.repeat(17)}${name}`, `${'a'.repeat(201)}/${name}`, '作业/other']) {
     expectStatus(await post(`/api/upload?${query(path)}`), 400, 'invalid relative path');
   }
-  for (const fields of [{folderId: 'bad'}, {folderCount: '101'}, {folderCount: '0'}, {folderCount: '01'}]) {
+  for (const fields of [{folderId: 'bad'}, {folderCount: '2001'}, {folderCount: '0'}, {folderCount: '01'}]) {
     expectStatus(await post(`/api/upload?${query(pathA, fields)}`), 400, 'invalid folder metadata');
   }
   const id = crypto.randomUUID();

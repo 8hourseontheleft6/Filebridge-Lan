@@ -5,26 +5,32 @@ import { Icon } from './Icon';
 import { BrandMark } from './BrandMark';
 import { useTrustedDevices } from '../features/connection/useTrustedDevices';
 import { shortFingerprint, trustedDeviceMeta } from '../features/connection/trustService';
+import { ConfirmDialog, PromptDialog } from './AppDialog';
+import type { TrustedDevice } from '../features/connection/types';
 
 interface SettingsPanelProps {
+  active?: boolean;
   onClose: () => void;
   showHashes: boolean;
   onShowHashesChange: (value: boolean) => void;
 }
 
-export function SettingsPanel({ onClose, showHashes, onShowHashesChange }: SettingsPanelProps) {
+export function SettingsPanel({ active = true, onClose, showHashes, onShowHashesChange }: SettingsPanelProps) {
   const settings = useSettings();
   const trusted = useTrustedDevices(settings.desktop);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [renameTarget, setRenameTarget] = useState<TrustedDevice | null>(null);
+  const [forgetTarget, setForgetTarget] = useState<TrustedDevice | null>(null);
   const { desktop, draft, busy, message, error } = settings;
 
   useEffect(() => {
+    if (!active) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  }, [active, onClose]);
 
   return (
     <section className="settings-page" aria-labelledby="settings-title">
@@ -101,8 +107,8 @@ export function SettingsPanel({ onClose, showHashes, onShowHashesChange }: Setti
             onChange={(event) => onShowHashesChange(event.target.checked)}
           />
           <span className="settings-choice-copy">
-            <strong>显示 SHA-256 哈希</strong>
-            <small>默认隐藏。打开后在文件大小后显示前 10 位摘要，仍保持列表紧凑。</small>
+            <strong>显示 SHA-256</strong>
+            <small>默认隐藏；开启后显示 10 位摘要。</small>
           </span>
         </label>
       </article>
@@ -111,7 +117,7 @@ export function SettingsPanel({ onClose, showHashes, onShowHashesChange }: Setti
         <div className="card-head">
           <div>
             <h2>已匹配设备</h2>
-            <p>主机明确批准并选择记住的电脑；自动连接可逐台关闭或立即忘记。</p>
+            <p>已记住的电脑；可逐台关闭自动连接或忘记。</p>
           </div>
           {settings.desktop && (
             <button
@@ -137,7 +143,7 @@ export function SettingsPanel({ onClose, showHashes, onShowHashesChange }: Setti
             />
             <span className="settings-choice-copy">
               <strong>启用自动连接</strong>
-              <small>关闭后，所有已匹配电脑都回到主机显式批准；下方逐台开关仍会保留。</small>
+              <small>关闭后全部改为手动批准，逐台设置仍会保留。</small>
             </span>
           </label>
         )}
@@ -146,16 +152,17 @@ export function SettingsPanel({ onClose, showHashes, onShowHashesChange }: Setti
         ) : trusted.loading && trusted.devices.length === 0 ? (
           <div className="nearby-empty"><span className="loading-dot" /><span>正在读取已匹配设备…</span></div>
         ) : trusted.devices.length === 0 ? (
-          <p className="hint">还没有已匹配设备。另一台电脑请求连接时，勾选“记住此设备”后会出现在这里。</p>
+          <p className="hint">暂无已匹配设备。批准电脑时勾选“记住此设备”即可添加。</p>
         ) : (
           <div className="trusted-list">
             {trusted.devices.map((device) => {
               const busy = trusted.busyFingerprint === device.fingerprint;
+              const name = device.name?.trim() || '未命名电脑';
               return (
                 <div className="trusted-row" key={device.fingerprint}>
                   <span className="trusted-icon" aria-hidden><Icon name="device" size={16} /></span>
                   <div className="trusted-main">
-                    <strong>{device.name}</strong>
+                    <strong title={name}>{name}</strong>
                     <span>
                       指纹 {shortFingerprint(device.fingerprint)} · {trustedDeviceMeta(device)}
                     </span>
@@ -175,8 +182,7 @@ export function SettingsPanel({ onClose, showHashes, onShowHashesChange }: Setti
                       className="btn btn-small"
                       disabled={busy}
                       onClick={() => {
-                        const next = window.prompt('给这台已匹配设备命名', device.name);
-                        if (next?.trim()) void trusted.rename(device.fingerprint, next);
+                        setRenameTarget(device);
                       }}
                     >
                       重命名
@@ -186,8 +192,7 @@ export function SettingsPanel({ onClose, showHashes, onShowHashesChange }: Setti
                       className="btn btn-small btn-danger-ghost"
                       disabled={busy}
                       onClick={() => {
-                        if (!window.confirm(`忘记「${device.name}」？本机发给该设备的短期授权会立即失效。`)) return;
-                        void trusted.forget(device.fingerprint);
+                        setForgetTarget(device);
                       }}
                     >
                       忘记
@@ -246,6 +251,36 @@ export function SettingsPanel({ onClose, showHashes, onShowHashesChange }: Setti
           </div>
         )}
       </article>
+
+      <PromptDialog
+        open={Boolean(renameTarget)}
+        title="重命名已匹配设备"
+        message="名称只保存在本机，用来辨认这台设备。"
+        initialValue={renameTarget?.name || ''}
+        placeholder="设备名称"
+        onCancel={() => setRenameTarget(null)}
+        onConfirm={(value) => {
+          const target = renameTarget;
+          setRenameTarget(null);
+          if (target) void trusted.rename(target.fingerprint, value);
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(forgetTarget)}
+        title="忘记这台设备？"
+        message={forgetTarget
+          ? `忘记「${forgetTarget.name?.trim() || '未命名电脑'}」后，本机发给该设备的短期授权会立即失效，之后需要重新批准。`
+          : ''}
+        confirmLabel="忘记设备"
+        danger
+        onCancel={() => setForgetTarget(null)}
+        onConfirm={() => {
+          const target = forgetTarget;
+          setForgetTarget(null);
+          if (target) void trusted.forget(target.fingerprint);
+        }}
+      />
     </section>
   );
 }

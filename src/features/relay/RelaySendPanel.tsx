@@ -61,11 +61,7 @@ export function RelaySendPanel({
     <ol className="relay-steps">
       <li className={`relay-step${relayReady ? ' done' : ' active'}`}>
         <div className="relay-step-head">
-          <span className="relay-step-index">1</span>
-          <strong>配置 Relay</strong>
-          <span className={`pairing-state${relayReady ? ' ok' : ''}`}>
-            {relayReady ? '配置完整' : '未配置'}
-          </span>
+          <strong>Relay 配置</strong>
         </div>
         <div className="relay-step-body">
           <label className="field-label" htmlFor="relay-base">Relay 地址</label>
@@ -82,7 +78,7 @@ export function RelaySendPanel({
               {baseSaved ? '已保存' : '保存'}
             </button>
           </div>
-          <label className="field-label" htmlFor="relay-access">Access token（公网 Relay 必填）</label>
+          <label className="field-label" htmlFor="relay-access">Access token（公网必填）</label>
           <input
             id="relay-access"
             className="input relay-key"
@@ -93,18 +89,14 @@ export function RelaySendPanel({
             autoComplete="off"
           />
           <p className={`hint${configIssue ? ' relay-error' : ''}`}>
-            {configIssue || (localRelay
-              ? '本地 Relay 已配置；公网使用仍需 HTTPS 和 access token。'
-              : '公网 Relay 已配置；接收方会打开完整链接。')}
+            {configIssue || (localRelay ? '本机 Relay' : 'HTTPS Relay')}
           </p>
         </div>
       </li>
 
       <li className={`relay-step${result ? ' done' : relayReady ? ' active' : ''}`}>
         <div className="relay-step-head">
-          <span className="relay-step-index">2</span>
-          <strong>选择并加密上传</strong>
-          <span className="pairing-state">{file ? (sending ? '上传中' : '已选择') : '未选择'}</span>
+          <strong>选择文件并上传</strong>
         </div>
         <div className="relay-step-body">
           <input
@@ -123,25 +115,20 @@ export function RelaySendPanel({
               onClick={onStart}
               disabled={!canUpload}
             >
-              {sending ? '加密上传中…' : '加密并上传'}
+              {sending ? '上传中…' : '上传'}
             </button>
           </div>
-          {!relayReady && (
-            <p className="hint relay-error">上传已禁用：{configIssue}</p>
-          )}
           {file && (
             <p className="hint">
               {file.name} · {formatBytes(file.size)}
             </p>
           )}
-          <p className="relay-meta-warning">
-            中继能看到文件名、大小、时间、IP 等元数据。上传完成后请发送完整链接，不要只发送 8 位传输码。
-          </p>
+          <p className="hint">中继可见文件名、大小和时间。</p>
 
           {sending && progress && (
             <div className="upload-card">
               <div className="upload-head">
-                <span className="file-name">🔐 加密上传 {file?.name}</span>
+                <span className="file-name">上传 {file?.name}</span>
                 <strong className="upload-percent">{percent}%</strong>
               </div>
               <div className="progress-bar" role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
@@ -162,9 +149,7 @@ export function RelaySendPanel({
 
       <li className={`relay-step${result ? ' active done' : ''}`}>
         <div className="relay-step-head">
-          <span className="relay-step-index">3</span>
-          <strong>生成完整接收链接</strong>
-          <span className="pairing-state">{result ? '已生成' : '等待上传'}</span>
+          <strong>接收链接</strong>
         </div>
         <div className="relay-step-body">
           {result ? (
@@ -179,9 +164,7 @@ export function RelaySendPanel({
                 title="手机扫码接收（跨网络）"
                 subtitle="接收方必须打开完整链接；不要只发送传输码"
               />
-              <p className="relay-meta-warning">
-                中继可见文件名、大小、时间、IP 等元数据；完整链接包含解密 key 和 downloadToken，请通过可信渠道发送。
-              </p>
+              <p className="hint">完整链接含解密密钥和下载令牌，请通过可信渠道发送。</p>
               <details className="relay-details">
                 <summary>查看链接详情</summary>
                 <p>传输码：<code>{result.code}</code></p>
@@ -194,7 +177,7 @@ export function RelaySendPanel({
               <button type="button" className="btn btn-small" onClick={onReset}>再传一个</button>
             </div>
           ) : (
-            <p className="hint">完成第 2 步后，这里会出现二维码、完整链接和有效期。</p>
+            <p className="hint">上传完成后生成链接。</p>
           )}
         </div>
       </li>

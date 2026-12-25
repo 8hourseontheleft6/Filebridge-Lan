@@ -1,9 +1,11 @@
-import { Fragment, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { HubFile } from '../features/files/types';
 import { hashPreview, latestUploadTime } from '../features/files/fileListDisplay';
 import { formatBytes, formatUploadTime } from '../lib/format';
 import { Icon } from './Icon';
+import { InboxSendMenu } from './BrowserInbox';
+import { FilePreviewPopover, type FilePreviewAnchor } from './FilePreviewPopover';
 
 export interface FileListRow {
   key: string;
@@ -18,11 +20,13 @@ interface FileListCardProps {
   allSelected: boolean;
   online: boolean | null;
   desktop: boolean;
+  inboxToken?: string | null;
   needsPicker: boolean;
   nativePeerBatch: boolean;
   pendingFiles: File[];
   refreshSpinning: boolean;
   error: string;
+  scanStatus?: string;
   savingId: string | null;
   batchSaving: boolean;
   batchDeleting: boolean;
@@ -86,11 +90,13 @@ export function FileListCard({
   allSelected,
   online,
   desktop,
+  inboxToken = null,
   needsPicker,
   nativePeerBatch,
   pendingFiles,
   refreshSpinning,
   error,
+  scanStatus = '',
   savingId,
   batchSaving,
   batchDeleting,
@@ -117,10 +123,12 @@ export function FileListCard({
 }: FileListCardProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const folderRef = useRef<HTMLInputElement>(null);
+  const previewTimerRef = useRef<number | null>(null);
+  const [preview, setPreview] = useState<{ file: HubFile; anchor: FilePreviewAnchor } | null>(null);
   const rows = useMemo(() => groupRows(fileRows), [fileRows]);
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(() => new Set());
   const pendingFolder = pendingFiles[0]?.webkitRelativePath?.split('/')[0];
-  const uploadDisabled = online === false || uploading || Boolean(pendingFolder);
+  const uploadDisabled = online === false || uploading || Boolean(pendingFolder) || Boolean(scanStatus);
   const mediaInputRef = useRef<HTMLInputElement>(null);
   const selecting = selectedIds.size > 0;
   const batchDisabled = online === false || batchSaving || batchDeleting || savingId !== null;
@@ -128,6 +136,39 @@ export function FileListCard({
   const zip = selectedIds.size > 1 || files.some(file => file.relativePath && selectedIds.has(file.id));
   const saveTitle = !desktop && !nativePeerBatch && zip ? `${saveLabel} · ZIP` : saveLabel;
   const deleteLabel = batchDeleting ? '删除中…' : `删除所选 (${selectedIds.size})`;
+
+  const hidePreview = () => {
+    if (previewTimerRef.current !== null) {
+      window.clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+    }
+    setPreview(null);
+  };
+
+  const showPreview = (file: HubFile, target: HTMLElement) => {
+    if (!window.matchMedia?.('(hover: hover) and (pointer: fine)').matches) return;
+    if (previewTimerRef.current !== null) window.clearTimeout(previewTimerRef.current);
+    previewTimerRef.current = window.setTimeout(() => {
+      const row = target.closest<HTMLElement>('.file-row') || target;
+      setPreview({ file, anchor: row.getBoundingClientRect() });
+      previewTimerRef.current = null;
+    }, 280);
+  };
+
+  useEffect(() => () => {
+    if (previewTimerRef.current !== null) window.clearTimeout(previewTimerRef.current);
+  }, []);
+
+  useEffect(() => {
+    if (!preview) return;
+    const close = () => setPreview(null);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    return () => {
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+    };
+  }, [preview]);
 
   return (
     <article className="card files-card">
@@ -149,6 +190,13 @@ export function FileListCard({
             >
               <Icon name="check" size={15} />
             </button>
+          )}
+          {desktop && inboxToken && selecting && (
+            <InboxSendMenu
+              token={inboxToken}
+              fileIds={files.filter((file) => selectedIds.has(file.id)).map((file) => file.id)}
+              disabled={online === false || batchDeleting}
+            />
           )}
           <button
             type="button"
@@ -266,6 +314,7 @@ export function FileListCard({
       )}
 
       {error && <p className="text-error form-error">{error}</p>}
+      {scanStatus && <p className="folder-scan-status hint" role="status">{scanStatus}</p>}
 
       <div className={`file-list-wrap${files.length > 0 ? ' has-files' : ''}`}>
         <div className="file-list">
@@ -329,7 +378,12 @@ export function FileListCard({
                   />
                 </label>
                 <span className="file-icon file-ext" aria-hidden>{fileExtension(file.name)}</span>
-                <div className="file-main" title={file.relativePath || file.name}>
+                <div
+                  className="file-main"
+                  title={file.relativePath || file.name}
+                  onMouseEnter={(event) => showPreview(file, event.currentTarget)}
+                  onMouseLeave={hidePreview}
+                >
                   <div className="file-name">{file.name}</div>
                   {file.relativePath && <div className="file-status folder-parent">{file.relativePath.slice(0, -file.name.length - 1)}</div>}
                   <div className="file-status file-meta">
@@ -337,7 +391,7 @@ export function FileListCard({
                     <span>{formatBytes(file.size)}</span>
                     {hash && (
                       <span className="file-hash" title={`SHA-256: ${file.sha256}`}>
-                        <span className="file-hash-label">SHA-256</span>
+                        <span className="file-hash-label">SHA</span>
                         <span className="file-hash-value">{hash}</span>
                       </span>
                     )}
@@ -404,6 +458,7 @@ export function FileListCard({
           })}
         </div>
       </div>
+      {preview && <FilePreviewPopover file={preview.file} anchor={preview.anchor} />}
     </article>
   );
 }

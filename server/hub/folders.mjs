@@ -12,7 +12,7 @@ export function folderFields(params, name, total) {
   const count = params.get('folderCount');
   if (!validFolderPath(relativePath, name) || total > MAX_FOLDER_BYTES ||
       !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(folderId) ||
-      !/^[1-9]\d{0,2}$/.test(count) || Number(count) > MAX_FOLDER_FILES) return null;
+      !/^[1-9]\d{0,3}$/.test(count) || Number(count) > MAX_FOLDER_FILES) return null;
   return { relativePath, folderId, folderCount: Number(count) };
 }
 

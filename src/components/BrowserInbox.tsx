@@ -5,12 +5,18 @@ import type { HubFile } from '../features/files/types';
 import { formatBytes } from '../lib/format';
 import { Icon } from './Icon';
 
-export function InboxSender({ token, fileIds }: { token: string; fileIds: string[] }) {
+/** Compact action-strip sender: opens in place instead of adding a new page row. */
+export function InboxSendMenu({ token, fileIds, disabled = false }: {
+  token: string;
+  fileIds: string[];
+  disabled?: boolean;
+}) {
   const { recipients, loading, error, limit, send } = useInboxSender(token);
+  const [open, setOpen] = useState(false);
   const [target, setTarget] = useState('');
   const [sending, setSending] = useState(false);
-  const busy = useRef(false);
   const [result, setResult] = useState<{ text: string; error: boolean }>();
+  const busy = useRef(false);
   const recipient = recipients.find((item) => item.id === target);
   const overLimit = fileIds.length > limit;
 
@@ -21,7 +27,7 @@ export function InboxSender({ token, fileIds }: { token: string; fileIds: string
     setResult(undefined);
     try {
       await send(recipient.id, fileIds);
-      setResult({ text: `已向 ${recipient.label} 发送 ${fileIds.length} 个文件的收件提醒`, error: false });
+      setResult({ text: `已向 ${recipient.label} 发送 ${fileIds.length} 个文件`, error: false });
     } catch (reason) {
       setResult({ text: reason instanceof Error ? reason.message : '发送失败，请重试', error: true });
     } finally {
@@ -31,29 +37,59 @@ export function InboxSender({ token, fileIds }: { token: string; fileIds: string
   };
 
   return (
-    <section className="inbox-panel" aria-labelledby="inbox-send-title">
-      <div className="inbox-panel-head">
-        <div className="inbox-copy">
-          <h2 id="inbox-send-title">发给手机</h2>
-          <p>已选 {fileIds.length} 个文件。按手机页面显示的收件编号选择浏览器。</p>
-        </div>
-        <div className="inbox-actions">
-          <select aria-label="收件浏览器" value={recipient?.id ?? ''} disabled={sending || !recipients.length}
-            onChange={(event) => { setTarget(event.target.value); setResult(undefined); }}>
-            <option value="">选择收件浏览器</option>
+    <div className="inbox-send-menu">
+      <button
+        type="button"
+        className={`btn btn-ghost btn-icon-round${open ? ' is-active' : ''}`}
+        aria-label="发给手机"
+        title="发给手机"
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        disabled={disabled || overLimit}
+        onClick={() => {
+          setOpen((value) => !value);
+          setResult(undefined);
+        }}
+      >
+        <Icon name="device" size={16} />
+      </button>
+      {open && (
+        <div className="inbox-send-popover" role="dialog" aria-label="发给手机">
+          <div className="inbox-send-head">
+            <strong>发给手机</strong>
+            <button type="button" className="btn btn-icon-round" aria-label="关闭发给手机" onClick={() => setOpen(false)}>
+              <Icon name="close" size={13} />
+            </button>
+          </div>
+          <p className="hint">已选 {fileIds.length} 个文件，选择手机页面上的收件编号。</p>
+          <select
+            className="input"
+            aria-label="收件浏览器"
+            value={recipient?.id ?? ''}
+            disabled={sending || !recipients.length}
+            onChange={(event) => { setTarget(event.target.value); setResult(undefined); }}
+          >
+            <option value="">{loading ? '正在查找手机…' : '选择收件浏览器'}</option>
             {recipients.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
           </select>
-          <button type="button" className="btn btn-primary" disabled={!recipient || sending || overLimit}
-            onClick={() => void sendSelected()}>{sending ? '发送中…' : '发送所选'}</button>
+          <button
+            type="button"
+            className="btn btn-primary btn-small"
+            disabled={!recipient || sending || overLimit}
+            onClick={() => void sendSelected()}
+          >
+            {sending ? '发送中…' : '发送'}
+          </button>
+          {overLimit && <p className="inbox-response">一次最多发送 {limit} 个文件。</p>}
+          {!overLimit && !recipients.length && !result && (
+            <p className="inbox-response" role="status">
+              {loading ? '正在查找…' : error ? '暂时无法读取手机，正在重试。' : '暂无在线手机，请保持手机页面打开。'}
+            </p>
+          )}
+          {result && <p className="inbox-response" role={result.error ? 'alert' : 'status'}>{result.text}</p>}
         </div>
-      </div>
-      {overLimit && <p className="inbox-response" role="status">一次最多发送 {limit} 个文件。</p>}
-      {!overLimit && !recipients.length && !result && (
-        <p className="inbox-response" role="status">{loading ? '正在查找收件浏览器…'
-          : error ? '暂时无法读取收件浏览器，正在重试。' : '暂无在线收件浏览器，请在手机扫码连接并保持页面打开。'}</p>
       )}
-      {result && <p className="inbox-response" role={result.error ? 'alert' : 'status'}>{result.text}</p>}
-    </section>
+    </div>
   );
 }
 

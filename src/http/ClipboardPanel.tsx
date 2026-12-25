@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../components/Icon';
+import { ClipboardHistory } from '../components/ClipboardHistory';
+import { ConfirmDialog } from '../components/AppDialog';
 import { useClipboardController } from '../features/clipboard/useClipboardController';
 import { insertClipboardText } from '../features/clipboard/clipboardService';
 import { clipboardByteLength } from '../lib/clipboard';
@@ -20,6 +22,7 @@ function formatTime(value: number | null) {
 export function ClipboardPanel({ token, desktop, online, publicPaused }: ClipboardPanelProps) {
   const [draft, setDraft] = useState('');
   const [draftHint, setDraftHint] = useState('');
+  const [historyConfirmOpen, setHistoryConfirmOpen] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const receivedRef = useRef<HTMLPreElement>(null);
   const draftRevision = useRef(0);
@@ -43,6 +46,10 @@ export function ClipboardPanel({ token, desktop, online, publicPaused }: Clipboa
     busy,
     action,
     copied,
+    copiedHistoryId,
+    history,
+    historyBusy,
+    historyLoading,
     notice,
     error,
     resetKey,
@@ -150,7 +157,7 @@ export function ClipboardPanel({ token, desktop, online, publicPaused }: Clipboa
           <div className="clipboard-latest">
             <div className="clipboard-meta">
               <strong>共享文字</strong>
-              {!stale && text && <span>{controller.snapshot?.source === 'desktop' ? '主机' : '连接设备'} · {formatTime(controller.snapshot?.updatedAt || null)}</span>}
+              {!stale && text && <span>{controller.snapshot?.sourceDevice?.name || (controller.snapshot?.source === 'desktop' ? '主机' : '连接设备')} · {formatTime(controller.snapshot?.updatedAt || null)}</span>}
             </div>
             <pre className="clipboard-text" dir="auto" ref={receivedRef} tabIndex={0}>
               {refreshFailed ? '暂时无法获取最新文字' : stale ? '正在刷新…' : text || '暂无共享文字'}
@@ -205,6 +212,15 @@ export function ClipboardPanel({ token, desktop, online, publicPaused }: Clipboa
               </button>
             </div>
           </div>
+          <ClipboardHistory
+            entries={history}
+            loading={historyLoading}
+            busy={historyBusy}
+            copiedId={copiedHistoryId}
+            disabled={paused || stale || refreshFailed}
+            onCopy={(entry) => void controller.copyHistory(entry)}
+            onClear={() => setHistoryConfirmOpen(true)}
+          />
           {canToggle && !paused && (
             <div className="clipboard-quiet-actions">
               <span className="hint">关闭后会清空共享文字和各端草稿。</span>
@@ -225,6 +241,19 @@ export function ClipboardPanel({ token, desktop, online, publicPaused }: Clipboa
           </button>}
         </div>
       )}
+      <ConfirmDialog
+        open={historyConfirmOpen}
+        title="清空共享历史？"
+        message={`将移除本机保存的 ${history.length} 条共享文字历史，当前共享文字不受影响。`}
+        confirmLabel="清空历史"
+        danger
+        busy={historyBusy}
+        onCancel={() => setHistoryConfirmOpen(false)}
+        onConfirm={() => {
+          setHistoryConfirmOpen(false);
+          void controller.clearHistory();
+        }}
+      />
     </article>
   );
 }

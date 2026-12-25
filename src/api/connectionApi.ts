@@ -5,6 +5,7 @@
  * and (on the host) list and approve/deny pending requests.
  */
 import { API_BASE } from '../platform/runtime';
+import { detectDeviceDisplayName } from '../platform/deviceName';
 import type { DevicePublicIdentity } from '../platform/tauri';
 import { ApiError, errorText, readServerError } from './errors';
 import { http } from './httpClient';
@@ -35,13 +36,7 @@ export interface PendingConnectRequest {
 
 /** Device name shown to the host in the approval prompt. */
 export function deviceDisplayName(): string {
-  const ua = navigator.userAgent || '';
-  if (/Windows/i.test(ua)) return 'Windows 电脑';
-  if (/Macintosh|Mac OS/i.test(ua)) return 'Mac 电脑';
-  if (/Android/i.test(ua)) return 'Android 设备';
-  if (/iPhone|iPad/i.test(ua)) return 'iPhone / iPad';
-  if (/Linux/i.test(ua)) return 'Linux 电脑';
-  return '另一台电脑';
+  return detectDeviceDisplayName();
 }
 
 function connectionError(error: unknown): Error {

@@ -1,5 +1,5 @@
 // Wire paths use '/' on every platform. Keep in sync with hub/folders.rs.
-export const MAX_FOLDER_FILES = 100;
+export const MAX_FOLDER_FILES = 2000;
 export const MAX_FOLDER_BYTES = 100 * 1024 ** 3;
 
 export function validFolderPath(value, name) {

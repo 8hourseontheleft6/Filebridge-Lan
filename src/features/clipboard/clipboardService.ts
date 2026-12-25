@@ -7,11 +7,16 @@
  */
 import {
   clearClipboard as apiClearClipboard,
+  clearClipboardHistory as apiClearClipboardHistory,
   getClipboard,
+  getClipboardHistory,
   setClipboardEnabled,
   setClipboardText,
 } from '../../api/clipboardApi';
-import type { ClipboardSnapshot } from '../../api/clipboardApi';
+import type {
+  ClipboardHistoryResponse,
+  ClipboardSnapshot,
+} from '../../api/clipboardApi';
 import { ApiError } from '../../api/errors';
 import { canReadBrowserText, copyBrowserText } from '../../platform/browserClipboard';
 import { isTauriHost } from '../../platform/runtime';
@@ -37,6 +42,8 @@ export interface ClipboardApiPort {
   setText(token: string, text: string): Promise<ClipboardSnapshot>;
   clear(token: string): Promise<ClipboardSnapshot>;
   setEnabled(token: string, enabled: boolean): Promise<ClipboardSnapshot>;
+  getHistory?(token: string, signal?: AbortSignal): Promise<ClipboardHistoryResponse>;
+  clearHistory?(token: string): Promise<ClipboardHistoryResponse>;
 }
 
 export interface ClipboardPlatformPort {
@@ -49,6 +56,8 @@ export const httpClipboardApi: ClipboardApiPort = {
   setText: setClipboardText,
   clear: apiClearClipboard,
   setEnabled: setClipboardEnabled,
+  getHistory: getClipboardHistory,
+  clearHistory: apiClearClipboardHistory,
 };
 
 export const tauriClipboardPlatform: ClipboardPlatformPort = {
@@ -112,6 +121,8 @@ export interface ClipboardService {
   sendText(token: string, text: string): Promise<ClipboardResult<ClipboardSnapshot>>;
   setEnabled(token: string, enabled: boolean): Promise<ClipboardResult<ClipboardSnapshot>>;
   clear(token: string): Promise<ClipboardResult<ClipboardSnapshot>>;
+  loadHistory(token: string, signal?: AbortSignal): Promise<ClipboardResult<ClipboardHistoryResponse>>;
+  clearHistory(token: string): Promise<ClipboardResult<ClipboardHistoryResponse>>;
   systemTextHash(): Promise<string | null>;
   pullSystemText(options: {
     token: string;
@@ -151,6 +162,26 @@ export function createClipboardService(
     }
   }
 
+  async function guardHistory(
+    run: () => Promise<ClipboardHistoryResponse>,
+  ): Promise<ClipboardResult<ClipboardHistoryResponse>> {
+    try {
+      const value = await run();
+      if (!value || !Array.isArray(value.items)) throw ApiError.invalidJson();
+      return { ok: true, value };
+    } catch (error) {
+      const failure = mapClipboardFailure(error);
+      const needsRefresh = error instanceof ApiError && ['timeout', 'network', 'invalid-json'].includes(error.kind);
+      return { ok: false, ...failure, needsRefresh };
+    }
+  }
+
+  const emptyHistory = (): ClipboardHistoryResponse => ({
+    items: [],
+    maxItems: 50,
+    maxTotalBytes: 4 * 1024 * 1024,
+  });
+
   return {
     maxBytes: CLIPBOARD_MAX_BYTES,
 
@@ -167,6 +198,14 @@ export function createClipboardService(
     setEnabled: (token, enabled) => guard(() => api.setEnabled(token, enabled)),
 
     clear: (token) => guard(() => api.clear(token)),
+
+    loadHistory: (token, signal) => api.getHistory
+      ? guardHistory(() => api.getHistory!(token, signal))
+      : Promise.resolve({ ok: true, value: emptyHistory() }),
+
+    clearHistory: (token) => api.clearHistory
+      ? guardHistory(() => api.clearHistory!(token))
+      : Promise.resolve({ ok: true, value: emptyHistory() }),
 
     async systemTextHash() {
       try {

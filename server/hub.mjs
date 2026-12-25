@@ -20,6 +20,7 @@ import { log, sendJson } from './hub/http.mjs';
 import { primaryIps } from './hub/network.mjs';
 import { ensureDirs, loadMeta } from './hub/files.mjs';
 import { route } from './hub/router.mjs';
+import { loadClipboardHistory } from './hub/clipboard.mjs';
 import {
   DeviceIdentity,
   TrustedDeviceStore,
@@ -31,6 +32,7 @@ async function main() {
   state.identity = DeviceIdentity.loadOrCreate(DATA_DIR);
   state.trust = new TrustedDeviceStore(DATA_DIR);
   state.autoConnectEnabled = loadAutoConnectEnabled(DATA_DIR);
+  state.clipboard.history = await loadClipboardHistory();
   await loadMeta();
 
   const server = http.createServer((req, res) => {
