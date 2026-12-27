@@ -1,24 +1,26 @@
 # Filebridge-Lan 1.7.0 发布前验收清单
 
-> 目标：从 `v1.7.0-preview.3`（必要时 `.4`）验收后，再创建独立的 `v1.7.0` 稳定版 tag 和 CI 资产。Pre-release 不是正式版，也不能把 Preview 设为 Latest 稳定版。
+> 目标：从 `v1.7.0-preview.4`（必要时 `.5`）验收后，再创建独立的 `v1.7.0` 稳定版 tag 和 CI 资产。Pre-release 不是正式版，也不能把 Preview 设为 Latest 稳定版。
 
 ## 已自动完成的验证（本地开发环境）
 
 - `npm run check`、`npm run check:architecture`、`npm run build`
-- `npm run test:version`（package / lock / Tauri / Cargo / Node Hub / Bridge 全部为 `1.7.0-preview.3`）
-- `npm run test:features`（104 项）
-- `npm run test:api`（28 项）、`test:connection`（6 项）、`test:offsets`（6 项）、`test:clipboard`（25 项）、`test:lan`（14 项）
+- `npm run test:version`（package / lock / Tauri / Cargo / Node Hub / Bridge 全部为 `1.7.0-preview.4`）
+- `npm run test:features`（110 项）
+- `npm run test:api`（28 项）、`test:connection`（6 项）、`test:offsets`（6 项）、`test:clipboard`（29 项）、`test:lan`（14 项）
 - `npm run test:hub`（含分块续传）、`npm run test:bridge`
 - `npm run test:selection-ui`：320/390/844/900/1440 px，包含上传时间、哈希显隐、文件夹、收件提醒、剪贴板、主机记住设备弹窗、已匹配设备设置页与窄屏布局
 - `npm run test:contract`：Node 与 Rust Hub 执行同一套身份、挑战、自动连接、撤销、重放、关闭/恢复自动连接、文件夹与传输合约
-- `cargo test --manifest-path src-tauri/Cargo.toml --locked`：54 项通过，2 项既有手动/环境测试忽略
+- `cargo test --manifest-path src-tauri/Cargo.toml --locked`：56 项通过，2 项既有手动/环境测试忽略
 - `cargo check --manifest-path src-tauri/Cargo.toml --locked`
 - Rust 客户端到本地 Rust Hub 的集成测试：手动批准“记住设备”后建立双向信任，随后自动认证、解密短期 token 并成功访问文件 API
 
 本轮本地开发构建（仅供本机验收，不是已发布资产）：
 
-- `src-tauri/target/release/bundle/nsis/Filebridge-Lan_1.7.0-preview.3_x64-setup.exe`
-- `6,756,398` bytes；SHA-256 `f8c1fca3e49df459ae47e49da3fa946c8a6af5d9c993dc0ced065cef281e8ae5`
+- `src-tauri/target/release/bundle/nsis/Filebridge-Lan_1.7.0-preview.4_x64-setup.exe`
+- `6,755,726` bytes；SHA-256 `2721673dcdc70070c2a64ae0759eb47b85498fc508ec7df3422bfb987b853357`
+- `src-tauri/target/release/portable/Filebridge-Lan_1.7.0-preview.4_x64-portable.zip`
+- `5,568,319` bytes；SHA-256 `88bee4393f62a593945d1b2119bc6cb3ebb15692f0620cb44180a065d406939e`
 
 ## 需要人工完成：1.7.0 自动连接真实验收
 
@@ -26,7 +28,7 @@
 
 ### A. 首次配对与记住设备
 
-1. 两台都启动新包，确认侧栏/设置显示同一 `1.7.0 Preview 3`（或后续验收候选版本）。
+1. 两台都启动新包，确认侧栏/设置显示同一 `1.7.0 Preview 4`（或后续验收候选版本）。
 2. 电脑 A 的“附近电脑”发现电脑 B，点“连接”；B 应出现主机批准弹窗，显示设备名与 12 位设备指纹。
 3. 先测一次**不勾选**“记住此设备”并允许：双方进入文件页，完成一次文件传输；重启后不应自动通过。
 4. 再测一次**勾选**“记住此设备”并允许：双方进入文件页；两边的“设置 → 已匹配设备”应各出现对方，自动连接开关开启。
@@ -38,7 +40,7 @@
 7. 先关闭“启用自动连接”总开关：所有已匹配设备都应回退到主机批准；重新开启后恢复。再关闭单台设备的“自动连接”，只有该设备回退到主机批准；重新打开并重启后恢复。
 8. 在**主机**点“忘记”：对方当前会话立即失效（后续文件请求返回 401），已打开的事件流最迟约 5 秒后断开；再次连接必须重新出现批准弹窗。随后在客户端也点“忘记”，确认客户端不再自动尝试连接该主机。
 9. 对其中一台的本地数据目录执行“移走身份文件”模拟重装/换密钥（不要在真实数据上直接删除）：对方应把它视为新设备，不自动连接。
-10. 用仍支持旧协议的 `v1.7.0-preview.2` 与 Preview 3 配对：新客户端应回退到旧式“请求主机允许”，不能因为缺少身份端点而卡死。
+10. 用仍支持旧协议的 `v1.7.0-preview.2` 与 Preview 4 配对：新客户端应回退到旧式“请求主机允许”，不能因为缺少身份端点而卡死。
 
 ### C. Public/Private 门禁
 
@@ -67,6 +69,7 @@
 27. **文件栏与中继 UI**：桌面悬浮文件行出现完整信息/哈希预览、移出消失；开启 SHA 选项后行内只显示紧凑摘要；多选时“发给手机”在操作栏内打开小弹层，不再出现独立全宽栏；中继页无 emoji/重复说明且保留未验证声明。
 28. **文件夹拖拽**：从桌面直接拖入多级文件夹，确认根目录、相对路径、重名/保留名/路径穿越校验与按钮选择一致；拖入含 >100 个文件的目录，读取时显示已发现数量且页面不假死，完成后一次上传 2,000 项以内仍正确分组；2,001 项和超过 100 GiB 在预检阶段被拒绝。
 29. **分发骨架**：`npm run build:portable` 生成的 zip 含 exe、`dist/`、`portable.mode` 与 `PORTABLE.md`；解压运行后数据应落在 `Filebridge-Lan-Data/`，安装版路径不变；确认 `docs/UPDATE.md` 的更新/回滚边界与 `docs/ANDROID.md` 的阶段计划。
+30. **文字同步折叠**：点击标题栏“收起”后只保留标题、同步状态和“展开”，面板内容隐藏且窄屏不溢出；收起期间远端文字仍同步，状态保持更新；刷新或重开后保持收起偏好，“展开”后内容与共享历史恢复。
 
 ## 正式发布门槛
 

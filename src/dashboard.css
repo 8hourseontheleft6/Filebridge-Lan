@@ -3338,6 +3338,34 @@ input {
   grid-area: clipboard;
 }
 
+.clipboard-card.is-collapsed .card-head {
+  margin-bottom: 0;
+}
+
+.clipboard-panel-body {
+  min-width: 0;
+}
+
+.clipboard-panel-body[hidden] {
+  display: none;
+}
+
+.clipboard-collapse-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.clipboard-collapse-chevron {
+  flex: 0 0 auto;
+  transition: transform 180ms ease;
+}
+
+.clipboard-collapse-toggle[aria-expanded="true"] .clipboard-collapse-chevron {
+  transform: rotate(180deg);
+}
+
 .clipboard-off {
   display: flex;
   align-items: center;

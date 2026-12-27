@@ -51,6 +51,16 @@ export async function checkClipboardUI({ send, evaluate, click, waitFor, sentTex
     assert.equal(layout.overflow, false, `clipboard overflow at ${width}`);
     if (width < 900) assert.ok(layout.minHeight >= 44 && layout.inputSize >= 16, `clipboard touch sizing at ${width}`);
   }
+  assert.equal(await evaluate(`document.querySelector('.clipboard-collapse-toggle').getAttribute('aria-expanded')`), 'true');
+  await click('.clipboard-collapse-toggle');
+  await ready(`document.querySelector('#clipboard-panel-body').hidden && document.querySelector('.clipboard-collapse-toggle').getAttribute('aria-expanded') === 'false'`);
+  assert.equal(await evaluate(`localStorage.getItem('filebridge_clipboard_panel_collapsed')`), 'true');
+  assert.equal(await evaluate(`document.querySelector('.clipboard-head-status .status-pill').textContent`), '同步中');
+  assert.equal(await evaluate(`document.documentElement.scrollWidth <= innerWidth && document.querySelector('.clipboard-card').getBoundingClientRect().height < 130`), true);
+  await click('.clipboard-collapse-toggle');
+  await ready(`!document.querySelector('#clipboard-panel-body').hidden && document.querySelector('.clipboard-collapse-toggle').getAttribute('aria-expanded') === 'true'`);
+  assert.equal(await evaluate(`localStorage.getItem('filebridge_clipboard_panel_collapsed')`), 'false');
+  assert.equal(await evaluate(`document.querySelectorAll('.clipboard-device-lane').length`), 2);
   await click(read);
   await ready(`${draft}.value === '手机草稿'`);
   assert.deepEqual(sentTexts, []);
@@ -317,4 +327,15 @@ export async function checkClipboardUI({ send, evaluate, click, waitFor, sentTex
   console.log('CLIPBOARD_HISTORY_UI_OK device lanes, copy, confirm clear without native dialog');
   console.log('CLIPBOARD_DESKTOP_OK slow read, manual send, clear, remote update, next copy');
   console.log('CLIPBOARD_UI_OK direct, manual, fallback, insertion, separate clears, shortcut, size limit, late response, offline, session reset, manual disable');
+
+  // A collapsed panel survives a reload while status remains visible and sync stays active.
+  await evaluate(`document.querySelector('.clipboard-collapse-toggle').click()`);
+  await ready(`localStorage.getItem('filebridge_clipboard_panel_collapsed') === 'true'`);
+  await send('Page.navigate', { url: `http://127.0.0.1:${port}/clipboard` });
+  await ready(`document.querySelector('.clipboard-card.is-collapsed')?.querySelector('#clipboard-panel-body')?.hidden === true`);
+  assert.equal(await evaluate(`document.querySelector('.clipboard-head-status .status-pill').textContent`), '同步中');
+  await click('.clipboard-collapse-toggle');
+  await ready(`!document.querySelector('#clipboard-panel-body').hidden`);
+  assert.equal(await evaluate(`localStorage.getItem('filebridge_clipboard_panel_collapsed')`), 'false');
+  console.log('CLIPBOARD_COLLAPSE_UI_OK toggle, compact header, status, persistence');
 }

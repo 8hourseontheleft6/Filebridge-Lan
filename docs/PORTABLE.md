@@ -17,7 +17,7 @@ npm run build:portable
 
 脚本调用 `npx tauri build --no-bundle`（内部触发前端构建），在 `src-tauri/target/release/portable/` 生成包含 exe、`dist/`、`portable.mode` 与说明的 zip，并输出 SHA-256。该命令不替代、不修改现有 `npm run tauri build` / NSIS Release 流程。
 
-当前本地验证产物：`Filebridge-Lan_1.7.0-preview.3_x64-portable.zip`（`5,577,673` bytes，SHA-256 `767bdde5f3a4a706e188b3d89539842a3b94d0b39da997c5ff1ab284a3a9ff0d`）。
+当前本地验证产物：`Filebridge-Lan_1.7.0-preview.4_x64-portable.zip`（`5,568,319` bytes，SHA-256 `88bee4393f62a593945d1b2119bc6cb3ebb15692f0620cb44180a065d406939e`）。
 
 ## 限制
 

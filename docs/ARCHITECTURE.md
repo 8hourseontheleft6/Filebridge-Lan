@@ -1,6 +1,6 @@
 # Filebridge-Lan 架构
 
-> 1.7.0-preview.3 现状：局域网 HTTP Hub + 配对码/bearer token + 分块续传 + 文字同步 + 已匹配电脑自动连接；跨网络加密中继为实验性。WebRTC 房间已移除。
+> 1.7.0-preview.4 现状：局域网 HTTP Hub + 配对码/bearer token + 分块续传 + 文字同步 + 已匹配电脑自动连接；跨网络加密中继为实验性。WebRTC 房间已移除。
 
 ## 局域网
 
