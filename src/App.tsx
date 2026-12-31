@@ -33,7 +33,7 @@ function BackToTop() {
       title="回到顶部"
       tabIndex={visible ? 0 : -1}
       aria-hidden={!visible}
-      onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+      onClick={() => window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })}
     >
       ↑
     </button>
@@ -130,7 +130,7 @@ export default function App() {
       setHelpClosing(false);
       helpCloseTimerRef.current = null;
       window.requestAnimationFrame(() => helpTriggerRef.current?.focus());
-    }, 180);
+    }, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 120);
   }, []);
 
   const openHelp = useCallback(() => {

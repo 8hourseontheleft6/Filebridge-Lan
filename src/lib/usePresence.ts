@@ -29,7 +29,7 @@ interface PresenceState<T> {
 export function usePresenceList<T>(
   items: readonly T[],
   keyOf: (item: T) => string,
-  durationMs = 380,
+  durationMs = 180,
 ): PresenceRow<T>[] {
   const keys = items.map(keyOf);
   const signature = keys.join('\u0000');
@@ -51,7 +51,10 @@ export function usePresenceList<T>(
       seen.add(entry.key);
       leaving.push(entry);
     }
-    active = { signature, items, leaving };
+    // Large removals should not retain thousands of DOM nodes and timers.
+    const skipExit = leaving.length > 12 || (leaving.length > 0
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    active = { signature, items, leaving: skipExit ? [] : leaving };
     setState(active);
   }
 

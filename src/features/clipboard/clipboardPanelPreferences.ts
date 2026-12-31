@@ -1,4 +1,5 @@
-export const CLIPBOARD_COLLAPSED_STORAGE_KEY = 'filebridge_clipboard_panel_collapsed';
+export const CLIPBOARD_HISTORY_COLLAPSED_STORAGE_KEY = 'filebridge_clipboard_history_collapsed';
+const LEGACY_PANEL_COLLAPSED_STORAGE_KEY = 'filebridge_clipboard_panel_collapsed';
 
 export interface PreferenceStorage {
   getItem(key: string): string | null;
@@ -14,19 +15,23 @@ export function browserPreferenceStorage(): PreferenceStorage | null {
   }
 }
 
-export function readClipboardCollapsed(storage: PreferenceStorage | null): boolean {
+export function readClipboardHistoryCollapsed(storage: PreferenceStorage | null): boolean {
   if (!storage) return false;
   try {
-    return storage.getItem(CLIPBOARD_COLLAPSED_STORAGE_KEY) === 'true';
+    const current = storage.getItem(CLIPBOARD_HISTORY_COLLAPSED_STORAGE_KEY);
+    if (current === 'true' || current === 'false') return current === 'true';
+    // The first implementation collapsed the whole card. Preserve that choice
+    // as the narrower history preference after the control moves into it.
+    return storage.getItem(LEGACY_PANEL_COLLAPSED_STORAGE_KEY) === 'true';
   } catch {
     return false;
   }
 }
 
-export function writeClipboardCollapsed(storage: PreferenceStorage | null, value: boolean): void {
+export function writeClipboardHistoryCollapsed(storage: PreferenceStorage | null, value: boolean): void {
   if (!storage) return;
   try {
-    storage.setItem(CLIPBOARD_COLLAPSED_STORAGE_KEY, value ? 'true' : 'false');
+    storage.setItem(CLIPBOARD_HISTORY_COLLAPSED_STORAGE_KEY, value ? 'true' : 'false');
   } catch {
     // The current view still reflects the choice when storage is unavailable.
   }

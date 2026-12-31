@@ -2,12 +2,17 @@
 
 > 目标：从 `v1.7.0-preview.4`（必要时 `.5`）验收后，再创建独立的 `v1.7.0` 稳定版 tag 和 CI 资产。Pre-release 不是正式版，也不能把 Preview 设为 Latest 稳定版。
 
+## 人工验收进度
+
+- [x] 用户已确认当前 Preview 4 的 UI 与动效可以定稿。
+- [ ] 同一份 CI 候选安装包的双机信任与撤销、网络切换、手机和文件传输回归仍待验收。下方哈希对应本地测试包，CI 资产另行记录。
+
 ## 已自动完成的验证（本地开发环境）
 
 - `npm run check`、`npm run check:architecture`、`npm run build`
 - `npm run test:version`（package / lock / Tauri / Cargo / Node Hub / Bridge 全部为 `1.7.0-preview.4`）
 - `npm run test:features`（110 项）
-- `npm run test:api`（28 项）、`test:connection`（6 项）、`test:offsets`（6 项）、`test:clipboard`（29 项）、`test:lan`（14 项）
+- `npm run test:api`（28 项）、`test:connection`（6 项）、`test:offsets`（6 项）、`test:clipboard`（30 项）、`test:lan`（14 项）
 - `npm run test:hub`（含分块续传）、`npm run test:bridge`
 - `npm run test:selection-ui`：320/390/844/900/1440 px，包含上传时间、哈希显隐、文件夹、收件提醒、剪贴板、主机记住设备弹窗、已匹配设备设置页与窄屏布局
 - `npm run test:contract`：Node 与 Rust Hub 执行同一套身份、挑战、自动连接、撤销、重放、关闭/恢复自动连接、文件夹与传输合约
@@ -18,7 +23,10 @@
 本轮本地开发构建（仅供本机验收，不是已发布资产）：
 
 - `src-tauri/target/release/bundle/nsis/Filebridge-Lan_1.7.0-preview.4_x64-setup.exe`
-- `6,755,726` bytes；SHA-256 `2721673dcdc70070c2a64ae0759eb47b85498fc508ec7df3422bfb987b853357`
+- `6,755,363` bytes；SHA-256 `5edfecaa439b9d4c51a71d70d9ce7d0e94458933e21a8f5ac039f477d71902bb`
+
+以下便携包为此前构建，未包含本轮动效修改。
+
 - `src-tauri/target/release/portable/Filebridge-Lan_1.7.0-preview.4_x64-portable.zip`
 - `5,568,319` bytes；SHA-256 `88bee4393f62a593945d1b2119bc6cb3ebb15692f0620cb44180a065d406939e`
 
@@ -69,7 +77,8 @@
 27. **文件栏与中继 UI**：桌面悬浮文件行出现完整信息/哈希预览、移出消失；开启 SHA 选项后行内只显示紧凑摘要；多选时“发给手机”在操作栏内打开小弹层，不再出现独立全宽栏；中继页无 emoji/重复说明且保留未验证声明。
 28. **文件夹拖拽**：从桌面直接拖入多级文件夹，确认根目录、相对路径、重名/保留名/路径穿越校验与按钮选择一致；拖入含 >100 个文件的目录，读取时显示已发现数量且页面不假死，完成后一次上传 2,000 项以内仍正确分组；2,001 项和超过 100 GiB 在预检阶段被拒绝。
 29. **分发骨架**：`npm run build:portable` 生成的 zip 含 exe、`dist/`、`portable.mode` 与 `PORTABLE.md`；解压运行后数据应落在 `Filebridge-Lan-Data/`，安装版路径不变；确认 `docs/UPDATE.md` 的更新/回滚边界与 `docs/ANDROID.md` 的阶段计划。
-30. **文字同步折叠**：点击标题栏“收起”后只保留标题、同步状态和“展开”，面板内容隐藏且窄屏不溢出；收起期间远端文字仍同步，状态保持更新；刷新或重开后保持收起偏好，“展开”后内容与共享历史恢复。
+30. **共享历史折叠**：仅收起历史列表和清空入口，共享文字、草稿和同步状态保持可用。快速切换、刷新后偏好正确，折叠时 Tab 不进入隐藏区。桌面两栏与手机单栏均无遮挡。
+31. **动效**：快速收展手动连接、打开和关闭使用说明、展开大文件夹并批量移除测试文件。检查有无闪回、阻塞或残留空行。开启系统减少动态效果后，折叠即时完成，刷新图标不旋转，返回顶部无平滑滚动。
 
 ## 正式发布门槛
 

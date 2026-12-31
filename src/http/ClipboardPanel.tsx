@@ -3,7 +3,6 @@ import { Icon } from '../components/Icon';
 import { ClipboardHistory } from '../components/ClipboardHistory';
 import { ConfirmDialog } from '../components/AppDialog';
 import { useClipboardController } from '../features/clipboard/useClipboardController';
-import { useClipboardPanelPreferences } from '../features/clipboard/useClipboardPanelPreferences';
 import { insertClipboardText } from '../features/clipboard/clipboardService';
 import { clipboardByteLength } from '../lib/clipboard';
 import { canReadBrowserText, requestBrowserPaste } from '../platform/browserClipboard';
@@ -24,7 +23,6 @@ export function ClipboardPanel({ token, desktop, online, publicPaused }: Clipboa
   const [draft, setDraft] = useState('');
   const [draftHint, setDraftHint] = useState('');
   const [historyConfirmOpen, setHistoryConfirmOpen] = useState(false);
-  const { collapsed, setCollapsed } = useClipboardPanelPreferences();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const receivedRef = useRef<HTMLPreElement>(null);
   const draftRevision = useRef(0);
@@ -129,35 +127,22 @@ export function ClipboardPanel({ token, desktop, online, publicPaused }: Clipboa
   };
 
   return (
-    <article className={`card clipboard-card${collapsed ? ' is-collapsed' : ''}`}>
+    <article className="card clipboard-card">
       <div className="card-head clipboard-card-head">
         <div>
           <h2>文字同步</h2>
-          {!collapsed && (
-            <p>
-              {paused ? '连接已暂停，恢复后会重新读取共享文字。'
-                : desktop ? '默认同步电脑剪贴板。已连接的设备都能看到最新文字。'
-                : '已连接的设备都能看到最新文字。草稿仅在发送后共享。'}
-            </p>
-          )}
+          <p>
+            {paused ? '连接已暂停，恢复后会重新读取共享文字。'
+              : desktop ? '默认同步电脑剪贴板。已连接的设备都能看到最新文字。'
+              : '已连接的设备都能看到最新文字。草稿仅在发送后共享。'}
+          </p>
         </div>
         <div className="clipboard-head-status">
           <span role="status" className={`status-pill ${enabled && !stale ? 'ok' : 'warn'}`}>{status}</span>
-          <button
-            type="button"
-            className="btn btn-small btn-ghost clipboard-collapse-toggle"
-            aria-expanded={!collapsed}
-            aria-controls="clipboard-panel-body"
-            title={collapsed ? '展开文字同步面板（同步继续运行）' : '收起文字同步面板（同步继续运行）'}
-            onClick={() => setCollapsed(!collapsed)}
-          >
-            {collapsed ? '展开' : '收起'}
-            <Icon name="chevron-down" size={14} className="clipboard-collapse-chevron" />
-          </button>
         </div>
       </div>
 
-      <div id="clipboard-panel-body" className="clipboard-panel-body" hidden={collapsed}>
+      <div id="clipboard-panel-body" className="clipboard-panel-body">
         {!controller.snapshot && !paused ? null : !enabled && !paused ? (
           <div className="clipboard-off">
             {canToggle ? (

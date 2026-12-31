@@ -506,7 +506,7 @@ export function HttpTransfer({ lanService = null, networkBlocked = false, showHa
         setDragging(false);
         setDropLeaving(false);
         overlayTimer = null;
-      }, 160);
+      }, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 160);
     };
     const hasFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types || []).includes('Files');
     const onEnter = (event: DragEvent) => {

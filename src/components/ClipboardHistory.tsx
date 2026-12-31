@@ -4,6 +4,7 @@ import {
   clipboardHistoryPreview,
   groupClipboardHistoryByDevice,
 } from '../features/clipboard/clipboardHistory';
+import { useClipboardPanelPreferences } from '../features/clipboard/useClipboardPanelPreferences';
 import { formatUploadTime } from '../lib/format';
 import type { ClipboardHistoryEntry } from '../features/clipboard/types';
 
@@ -76,6 +77,7 @@ export function ClipboardHistory({
   onClear,
 }: ClipboardHistoryProps) {
   const groups = groupClipboardHistoryByDevice(entries);
+  const { collapsed, setCollapsed } = useClipboardPanelPreferences();
 
   return (
     <section className="clipboard-history" aria-labelledby="clipboard-history-title">
@@ -86,49 +88,71 @@ export function ClipboardHistory({
             {entries.length > 0 ? `${entries.length} 条记录 · 按来源设备分组` : '按来源设备保留最近文字'}
           </span>
         </div>
-        <button
-          type="button"
-          className="btn btn-small btn-ghost"
-          disabled={disabled || busy || entries.length === 0}
-          onClick={onClear}
-        >
-          {busy ? '清空中…' : '清空历史'}
-        </button>
+        <div className="clipboard-history-head-actions">
+          <button
+            type="button"
+            className="btn btn-small btn-ghost clipboard-history-clear"
+            style={{ visibility: collapsed ? 'hidden' : undefined }}
+            disabled={collapsed || disabled || busy || entries.length === 0}
+            onClick={onClear}
+          >
+            {busy ? '清空中…' : '清空历史'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-small btn-ghost clipboard-history-toggle"
+            aria-expanded={!collapsed}
+            aria-controls="clipboard-history-body"
+            title={collapsed ? '展开共享历史' : '收起共享历史'}
+            onClick={() => setCollapsed(!collapsed)}
+          >
+            {collapsed ? '展开' : '收起'}
+            <Icon name="chevron-down" size={14} className="clipboard-history-chevron" />
+          </button>
+        </div>
       </div>
 
-      {loading && entries.length === 0 ? (
-        <div className="clipboard-history-empty"><span className="loading-dot" /> 正在读取共享历史…</div>
-      ) : entries.length === 0 ? (
-        <p className="clipboard-history-empty">发送或接收文字后，会在这里按设备保留最近记录。</p>
-      ) : (
-        <div className={`clipboard-device-lanes${groups.length === 1 ? ' single' : ''}`}>
-          {groups.map((group) => (
-            <section className="clipboard-device-lane" key={group.id} aria-label={`${group.name} 的共享历史`}>
-              <div className="clipboard-device-head">
-                <span className="clipboard-device-icon" aria-hidden><Icon name="device" size={15} /></span>
-                <div className="clipboard-device-name">
-                  <strong title={group.name}>{group.name}</strong>
-                  <span>
-                    {kindLabel(group.kind)} · {group.items.length} 条 · 最近
-                    {' '}{formatUploadTime(group.latest.lastSeenAt) || new Date(group.latest.lastSeenAt).toLocaleTimeString()}
-                  </span>
-                </div>
-              </div>
-              <div className="clipboard-history-list">
-                {group.items.map((entry) => (
-                  <HistoryItem
-                    key={entry.id}
-                    entry={entry}
-                    copied={copiedId === entry.id}
-                    disabled={disabled || busy}
-                    onCopy={onCopy}
-                  />
-                ))}
-              </div>
-            </section>
-          ))}
+      <div
+        id="clipboard-history-body"
+        className={`clipboard-history-body disclosure${collapsed ? '' : ' is-open'}`}
+        inert={collapsed}
+      >
+        <div className="disclosure-inner">
+          {loading && entries.length === 0 ? (
+            <div className="clipboard-history-empty"><span className="loading-dot" /> 正在读取共享历史…</div>
+          ) : entries.length === 0 ? (
+            <p className="clipboard-history-empty">发送或接收文字后，会在这里按设备保留最近记录。</p>
+          ) : (
+            <div className={`clipboard-device-lanes${groups.length === 1 ? ' single' : ''}`}>
+              {groups.map((group) => (
+                <section className="clipboard-device-lane" key={group.id} aria-label={`${group.name} 的共享历史`}>
+                  <div className="clipboard-device-head">
+                    <span className="clipboard-device-icon" aria-hidden><Icon name="device" size={15} /></span>
+                    <div className="clipboard-device-name">
+                      <strong title={group.name}>{group.name}</strong>
+                      <span>
+                        {kindLabel(group.kind)} · {group.items.length} 条 · 最近
+                        {' '}{formatUploadTime(group.latest.lastSeenAt) || new Date(group.latest.lastSeenAt).toLocaleTimeString()}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="clipboard-history-list">
+                    {group.items.map((entry) => (
+                      <HistoryItem
+                        key={entry.id}
+                        entry={entry}
+                        copied={copiedId === entry.id}
+                        disabled={disabled || busy}
+                        onCopy={onCopy}
+                      />
+                    ))}
+                  </div>
+                </section>
+              ))}
+            </div>
+          )}
         </div>
-      )}
+      </div>
     </section>
   );
 }

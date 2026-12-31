@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  CLIPBOARD_COLLAPSED_STORAGE_KEY,
-  readClipboardCollapsed,
-  writeClipboardCollapsed,
+  CLIPBOARD_HISTORY_COLLAPSED_STORAGE_KEY,
+  readClipboardHistoryCollapsed,
+  writeClipboardHistoryCollapsed,
 } from './clipboardPanelPreferences.ts';
 
 function memoryStorage(initial = {}) {
@@ -16,23 +16,30 @@ function memoryStorage(initial = {}) {
   };
 }
 
-test('clipboard panel defaults to expanded and remembers collapse', () => {
+test('clipboard history defaults to expanded and remembers collapse', () => {
   const storage = memoryStorage();
-  assert.equal(readClipboardCollapsed(storage), false);
-  writeClipboardCollapsed(storage, true);
-  assert.equal(storage.values.get(CLIPBOARD_COLLAPSED_STORAGE_KEY), 'true');
-  assert.equal(readClipboardCollapsed(storage), true);
-  writeClipboardCollapsed(storage, false);
-  assert.equal(readClipboardCollapsed(storage), false);
+  assert.equal(readClipboardHistoryCollapsed(storage), false);
+  writeClipboardHistoryCollapsed(storage, true);
+  assert.equal(storage.values.get(CLIPBOARD_HISTORY_COLLAPSED_STORAGE_KEY), 'true');
+  assert.equal(readClipboardHistoryCollapsed(storage), true);
+  writeClipboardHistoryCollapsed(storage, false);
+  assert.equal(readClipboardHistoryCollapsed(storage), false);
 });
 
-test('unavailable or broken preference storage keeps the panel expanded', () => {
+test('legacy whole-panel preference carries over to clipboard history', () => {
+  const storage = memoryStorage({ filebridge_clipboard_panel_collapsed: 'true' });
+  assert.equal(readClipboardHistoryCollapsed(storage), true);
+  writeClipboardHistoryCollapsed(storage, false);
+  assert.equal(readClipboardHistoryCollapsed(storage), false);
+});
+
+test('unavailable or broken preference storage keeps the history expanded', () => {
   const broken = {
     getItem: () => { throw new Error('denied'); },
     setItem: () => { throw new Error('denied'); },
   };
-  assert.equal(readClipboardCollapsed(null), false);
-  assert.equal(readClipboardCollapsed(broken), false);
-  assert.equal(readClipboardCollapsed(memoryStorage({ [CLIPBOARD_COLLAPSED_STORAGE_KEY]: 'unexpected' })), false);
-  assert.doesNotThrow(() => writeClipboardCollapsed(broken, true));
+  assert.equal(readClipboardHistoryCollapsed(null), false);
+  assert.equal(readClipboardHistoryCollapsed(broken), false);
+  assert.equal(readClipboardHistoryCollapsed(memoryStorage({ [CLIPBOARD_HISTORY_COLLAPSED_STORAGE_KEY]: 'unexpected' })), false);
+  assert.doesNotThrow(() => writeClipboardHistoryCollapsed(broken, true));
 });

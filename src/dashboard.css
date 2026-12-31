@@ -531,7 +531,7 @@ input {
   border-radius: 50%;
   background: var(--primary);
   box-shadow: 0 0 0 5px #eaf2ff;
-  animation: pulse 1.2s ease-in-out infinite;
+  animation: pulse 900ms ease-in-out 2;
 }
 
 @keyframes pulse {
@@ -2773,13 +2773,9 @@ input {
   to { opacity: 1; transform: translateY(0); }
 }
 
-.file-row {
-  animation: file-settle 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-@keyframes file-settle {
-  from { opacity: 0; transform: translateY(4px); }
-  to { opacity: 1; transform: translateY(0); }
+/* The reveal wrapper already animates the row. Bound work for large folders. */
+.file-list > .reveal:nth-child(n + 13) {
+  transition: none;
 }
 
 .drop-zone {
@@ -2822,8 +2818,12 @@ input {
   .file-row,
   .lan-paused-card,
   .toast,
-  .loading-dot,
+  .loading-dot {
+    animation: none;
+  }
 
+  .progress-fill,
+  .connect-wait-progress > span,
   .drop-zone,
   .drop-zone .drop-icon,
   .btn {
@@ -3338,32 +3338,12 @@ input {
   grid-area: clipboard;
 }
 
-.clipboard-card.is-collapsed .card-head {
-  margin-bottom: 0;
-}
-
 .clipboard-panel-body {
   min-width: 0;
 }
 
-.clipboard-panel-body[hidden] {
-  display: none;
-}
-
-.clipboard-collapse-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  white-space: nowrap;
-}
-
-.clipboard-collapse-chevron {
-  flex: 0 0 auto;
-  transition: transform 180ms ease;
-}
-
-.clipboard-collapse-toggle[aria-expanded="true"] .clipboard-collapse-chevron {
-  transform: rotate(180deg);
+.clipboard-panel-body > * {
+  min-width: 0;
 }
 
 .clipboard-off {
@@ -3547,31 +3527,35 @@ input {
 
   .clipboard-card {
     grid-area: clipboard;
+  }
+
+  .clipboard-panel-body {
     display: grid;
-    grid-template-columns: minmax(0, 1.2fr) minmax(280px, 0.8fr);
+    grid-template-columns: minmax(0, 1.15fr) minmax(320px, 0.85fr);
     gap: 16px;
-    align-items: start;
+    align-items: stretch;
   }
 
-  .clipboard-card .card-head {
-    grid-column: 1 / -1;
-    margin-bottom: 0;
-  }
-
-  .clipboard-card .clipboard-latest {
+  .clipboard-panel-body .clipboard-latest {
     grid-column: 1;
+    grid-row: 1;
     align-self: stretch;
   }
 
-  .clipboard-card .clipboard-compose {
+  .clipboard-panel-body .clipboard-compose {
     grid-column: 2;
+    grid-row: 1;
     margin-top: 0;
   }
 
-  .clipboard-card .clipboard-off,
-  .clipboard-card .clipboard-notice,
-  .clipboard-card .clipboard-error {
+  .clipboard-panel-body .clipboard-off,
+  .clipboard-panel-body .clipboard-notice,
+  .clipboard-panel-body .clipboard-error {
     grid-column: 1 / -1;
+  }
+
+  .clipboard-panel-body .clipboard-history {
+    margin-top: 0;
   }
 
   .files-card .file-list {
@@ -3594,90 +3578,29 @@ input {
     margin: 0;
   }
 }
-/* Usage guide: a workbench sheet settles in, then releases faster on close. */
-.help-overlay {
-  animation: help-backdrop-in 180ms ease-out both;
-}
+/* Transitions reverse from the current frame when a guide closes mid-entry. */
+@media (prefers-reduced-motion: no-preference) {
+  .help-overlay {
+    transition: opacity 150ms ease-out;
+  }
 
-.help-dialog {
-  transform-origin: 50% 0;
-  animation: help-dialog-in 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
+  .help-dialog {
+    transition: transform 190ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
 
-.help-dialog .guide-grid > div {
-  animation: help-guide-in 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
+  @starting-style {
+    .help-overlay { opacity: 0; }
+    .help-dialog { transform: translateY(6px); }
+  }
 
-.help-dialog .guide-grid > div:nth-child(2) {
-  animation-delay: 45ms;
-}
-
-.help-dialog .guide-grid > div:nth-child(3) {
-  animation-delay: 90ms;
-}
-
-.help-overlay.is-closing {
-  pointer-events: none;
-  animation: help-backdrop-out 180ms ease-in both;
-}
-
-.help-overlay.is-closing .help-dialog {
-  animation: help-dialog-out 160ms ease-in both;
-}
-
-.help-overlay.is-closing .guide-grid > div {
-  animation: none;
-}
-
-@keyframes help-backdrop-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-@keyframes help-dialog-in {
-  from {
+  .help-overlay.is-closing {
     opacity: 0;
-    transform: translateY(10px) scale(0.985);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes help-guide-in {
-  from {
-    opacity: 0;
-    transform: translateY(5px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes help-backdrop-out {
-  to { opacity: 0; }
-}
-
-@keyframes help-dialog-out {
-  to {
-    opacity: 0;
-    transform: translateY(6px) scale(0.99);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .help-overlay,
-  .help-dialog,
-  .help-dialog .guide-grid > div {
-    animation: none;
+    transition-duration: 120ms;
   }
 
-  .help-overlay.is-closing,
   .help-overlay.is-closing .help-dialog {
-    opacity: 0;
-    transition: opacity 120ms linear;
+    transform: translateY(4px);
+    transition: transform 120ms ease-in;
   }
 }
 /* Audit pass: focus, target and contrast consistency. */
@@ -3844,25 +3767,12 @@ input {
   padding-right: 8px;
 }
 
-.btn-icon-refresh svg.is-spinning {
-  animation: refresh-spin 620ms cubic-bezier(0.16, 1, 0.3, 1);
-  transform-origin: 50% 50%;
-}
 
 @keyframes refresh-spin {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .file-list-wrap {
-    transition: none;
-  }
-
-  .btn-icon-refresh svg.is-spinning {
-    animation: none;
-  }
-}
 /*
  * Annotation pass 2: remove the two rate-grid dividers, round the icon
  * controls, center the nearby empty state, and give rows/buttons a
@@ -3887,9 +3797,11 @@ input {
   place-items: center;
 }
 
-.btn-icon-round svg.is-spinning {
-  animation: refresh-spin 620ms cubic-bezier(0.16, 1, 0.3, 1);
-  transform-origin: 50% 50%;
+@media (prefers-reduced-motion: no-preference) {
+  :is(.btn-icon-round, .btn-icon-refresh) svg.is-spinning {
+    animation: refresh-spin 420ms cubic-bezier(0.16, 1, 0.3, 1);
+    transform-origin: 50% 50%;
+  }
 }
 
 .card-actions .btn-small {
@@ -4163,8 +4075,8 @@ input {
   opacity: 1;
   interpolate-size: allow-keywords;
   transition:
-    height 340ms cubic-bezier(0.4, 0, 0.2, 1),
-    opacity 240ms ease;
+    height 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 150ms ease;
 }
 
 @starting-style {
@@ -4176,6 +4088,7 @@ input {
 
 /* Removed rows stay for one transition, then unmount: the card shrinks with a process. */
 .reveal.is-leaving {
+  transition-duration: 160ms, 110ms;
   height: 0;
   opacity: 0;
   pointer-events: none;
@@ -4236,34 +4149,37 @@ input {
 }
 
 .disclosure {
-  height: 0;
+  display: grid;
+  grid-template-rows: 0fr;
   overflow: clip;
-  interpolate-size: allow-keywords;
-  transition: height 340ms cubic-bezier(0.4, 0, 0.2, 1);
+  transition: grid-template-rows 160ms ease-in-out;
 }
 
 .disclosure.is-open {
-  height: auto;
+  grid-template-rows: 1fr;
+  transition-duration: 210ms;
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .disclosure > .disclosure-inner {
   min-height: 0;
-  overflow: clip;
+  overflow: hidden;
   opacity: 0;
-  transform: translateY(-2px);
-  transition: opacity 220ms ease, transform 320ms cubic-bezier(0.4, 0, 0.2, 1);
+  transition: opacity 110ms ease;
 }
 
 .disclosure.is-open > .disclosure-inner {
   opacity: 1;
-  transform: none;
+  transition-duration: 160ms;
 }
 
 .pairing-body.disclosure {
   padding-bottom: 0;
 }
 
-.pairing-body.disclosure > .disclosure-inner {
+.pairing-body.disclosure > .disclosure-inner::after {
+  content: "";
+  display: block;
   padding-bottom: 11px;
 }
 
@@ -4289,8 +4205,11 @@ input {
   .reveal,
   .folder-group-chevron,
   .disclosure,
+  .disclosure.is-open,
   .disclosure > .disclosure-inner,
+  .disclosure.is-open > .disclosure-inner,
   .pairing-chevron,
+  .clipboard-history-chevron,
   .file-list-wrap {
     transition: none;
   }
@@ -5050,7 +4969,6 @@ input {
 .clipboard-history {
   grid-column: 1 / -1;
   display: grid;
-  gap: 10px;
   margin-top: 14px;
   padding-top: 14px;
   border-top: 1px solid var(--border);
@@ -5064,10 +4982,50 @@ input {
   gap: 8px 12px;
 }
 
+.clipboard-history-head-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.clipboard-history-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.clipboard-history-chevron {
+  flex: 0 0 auto;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .clipboard-history-chevron {
+    transition: transform 180ms ease;
+  }
+}
+
+.clipboard-history-toggle[aria-expanded="true"] .clipboard-history-chevron {
+  transform: rotate(180deg);
+}
+
 .clipboard-history-head h3 {
   margin: 0 0 2px;
   color: var(--text);
   font-size: 0.82rem;
+}
+
+.clipboard-history-body,
+.clipboard-history-body > .disclosure-inner {
+  min-width: 0;
+}
+
+.clipboard-history-body > .disclosure-inner::before {
+  display: block;
+  content: "";
+  height: 10px;
 }
 
 .clipboard-history-empty {
@@ -5082,7 +5040,7 @@ input {
 
 .clipboard-device-lanes {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
   align-items: start;
   gap: 12px;
 }

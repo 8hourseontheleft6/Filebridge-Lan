@@ -42,6 +42,22 @@ export async function checkClipboardUI({ send, evaluate, click, waitFor, sentTex
         overflow: document.documentElement.scrollWidth > innerWidth || card.scrollWidth > card.clientWidth,
         minHeight: Math.min(...buttons.map(el => el.getBoundingClientRect().height)),
         inputSize: parseFloat(getComputedStyle(${draft}).fontSize),
+        sideBySide: (() => {
+          const latest = document.querySelector('.clipboard-latest').getBoundingClientRect();
+          const compose = document.querySelector('.clipboard-compose').getBoundingClientRect();
+          return compose.left >= latest.right - 1 && compose.top < latest.bottom;
+        })(),
+        historyUsesWidth: (() => {
+          const latest = document.querySelector('.clipboard-latest').getBoundingClientRect();
+          const history = document.querySelector('.clipboard-history').getBoundingClientRect();
+          return history.right > latest.right + 160;
+        })(),
+        controlsOverlap: (() => {
+          const shared = document.querySelector('.clipboard-text').getBoundingClientRect();
+          const readButton = document.querySelector('.clipboard-compose-head button').getBoundingClientRect();
+          return !(readButton.right <= shared.left || readButton.left >= shared.right
+            || readButton.bottom <= shared.top || readButton.top >= shared.bottom);
+        })(),
       };
     })()`);
     if (process.env.FILEBRIDGE_CLIPBOARD_CAPTURE) {
@@ -49,17 +65,49 @@ export async function checkClipboardUI({ send, evaluate, click, waitFor, sentTex
       await writeFile(`${process.env.FILEBRIDGE_CLIPBOARD_CAPTURE}-${width}.png`, Buffer.from(image.data, 'base64'), { flag: 'wx' });
     }
     assert.equal(layout.overflow, false, `clipboard overflow at ${width}`);
+    if (width >= 900) {
+      assert.equal(layout.sideBySide, true, `shared text and draft sit side by side at ${width}`);
+      assert.equal(layout.historyUsesWidth, true, `history uses the full card width at ${width}`);
+    }
+    assert.equal(layout.controlsOverlap, false, `clipboard read control does not overlap shared text at ${width}`);
     if (width < 900) assert.ok(layout.minHeight >= 44 && layout.inputSize >= 16, `clipboard touch sizing at ${width}`);
   }
-  assert.equal(await evaluate(`document.querySelector('.clipboard-collapse-toggle').getAttribute('aria-expanded')`), 'true');
-  await click('.clipboard-collapse-toggle');
-  await ready(`document.querySelector('#clipboard-panel-body').hidden && document.querySelector('.clipboard-collapse-toggle').getAttribute('aria-expanded') === 'false'`);
-  assert.equal(await evaluate(`localStorage.getItem('filebridge_clipboard_panel_collapsed')`), 'true');
+  await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  assert.equal(await evaluate(`document.querySelector('.clipboard-history-toggle').getAttribute('aria-expanded')`), 'true');
+  await click('.clipboard-history-toggle');
+  await ready(`document.querySelector('#clipboard-history-body').inert && document.querySelector('#clipboard-history-body').offsetHeight === 0 && document.querySelector('.clipboard-history-toggle').getAttribute('aria-expanded') === 'false'`);
+  assert.equal(await evaluate(`(() => {
+    const copy = document.querySelector('.clipboard-history-item-actions button');
+    copy.focus();
+    return document.activeElement === copy;
+  })()`), false, 'collapsed history cannot receive keyboard focus');
+  assert.equal(await evaluate(`localStorage.getItem('filebridge_clipboard_history_collapsed')`), 'true');
   assert.equal(await evaluate(`document.querySelector('.clipboard-head-status .status-pill').textContent`), '同步中');
-  assert.equal(await evaluate(`document.documentElement.scrollWidth <= innerWidth && document.querySelector('.clipboard-card').getBoundingClientRect().height < 130`), true);
-  await click('.clipboard-collapse-toggle');
-  await ready(`!document.querySelector('#clipboard-panel-body').hidden && document.querySelector('.clipboard-collapse-toggle').getAttribute('aria-expanded') === 'true'`);
-  assert.equal(await evaluate(`localStorage.getItem('filebridge_clipboard_panel_collapsed')`), 'false');
+  assert.equal(await evaluate(`document.documentElement.scrollWidth <= innerWidth && !document.querySelector('#clipboard-panel-body').hidden && !!document.querySelector('.clipboard-latest') && !!${draft}`), true);
+  await click('.clipboard-history-toggle');
+  await ready(`!document.querySelector('#clipboard-history-body').inert && document.querySelector('.clipboard-history-toggle').getAttribute('aria-expanded') === 'true'`);
+  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  await click('.clipboard-history-toggle');
+  await ready(`document.querySelector('#clipboard-history-body').inert`);
+  assert.equal(await evaluate(`document.querySelector('#clipboard-history-body').offsetHeight`), 0);
+  await click('.clipboard-history-toggle');
+  await ready(`document.querySelector('#clipboard-history-body').offsetHeight > 0`);
+  assert.equal(await evaluate(`document.querySelector('.clipboard-history').getAnimations({subtree:true}).length`), 0);
+  await send('Emulation.setEmulatedMedia', { features: [] });
+  await click('.clipboard-history-toggle');
+  await ready(`document.querySelector('#clipboard-history-body').inert`);
+  const reversal = await send('Runtime.evaluate', { awaitPromise: true, expression: `(async () => {
+    const toggle = document.querySelector('.clipboard-history-toggle');
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    await frame();
+    await frame();
+    toggle.click();
+  })()` });
+  assert.equal(reversal.exceptionDetails, undefined);
+  await ready(`document.querySelector('.clipboard-history-toggle').getAttribute('aria-expanded') === 'true'
+    && document.querySelector('#clipboard-history-body').offsetHeight > 0
+    && !document.querySelector('.clipboard-history').getAnimations({subtree:true}).length`);
+  assert.equal(await evaluate(`localStorage.getItem('filebridge_clipboard_history_collapsed')`), 'false');
   assert.equal(await evaluate(`document.querySelectorAll('.clipboard-device-lane').length`), 2);
   await click(read);
   await ready(`${draft}.value === '手机草稿'`);
@@ -318,7 +366,7 @@ export async function checkClipboardUI({ send, evaluate, click, waitFor, sentTex
   await ready(`document.querySelector('.clipboard-text').textContent === '下一次复制'`);
   assert.deepEqual(sentTexts.slice(2), [{ text: '慢读取' }, { text: '手动发送' }, { text: '下一次复制' }]);
   await ready(`document.querySelectorAll('.clipboard-device-lane').length > 0`);
-  await click('.clipboard-history-head button');
+  await click('.clipboard-history-clear');
   await ready(`!!document.querySelector('.app-dialog')`);
   assert.equal(await evaluate(`document.querySelector('.app-dialog').textContent.includes('tauri.localhost')`), false);
   assert.ok(await evaluate(`document.querySelector('.app-dialog').scrollWidth <= document.querySelector('.app-dialog').clientWidth`), 'history confirm fits viewport');
@@ -328,14 +376,14 @@ export async function checkClipboardUI({ send, evaluate, click, waitFor, sentTex
   console.log('CLIPBOARD_DESKTOP_OK slow read, manual send, clear, remote update, next copy');
   console.log('CLIPBOARD_UI_OK direct, manual, fallback, insertion, separate clears, shortcut, size limit, late response, offline, session reset, manual disable');
 
-  // A collapsed panel survives a reload while status remains visible and sync stays active.
-  await evaluate(`document.querySelector('.clipboard-collapse-toggle').click()`);
-  await ready(`localStorage.getItem('filebridge_clipboard_panel_collapsed') === 'true'`);
+  // Collapsing history survives a reload while current text, draft and sync stay active.
+  await evaluate(`document.querySelector('.clipboard-history-toggle').click()`);
+  await ready(`localStorage.getItem('filebridge_clipboard_history_collapsed') === 'true'`);
   await send('Page.navigate', { url: `http://127.0.0.1:${port}/clipboard` });
-  await ready(`document.querySelector('.clipboard-card.is-collapsed')?.querySelector('#clipboard-panel-body')?.hidden === true`);
+  await ready(`document.querySelector('#clipboard-history-body')?.inert === true && document.querySelector('.clipboard-history-toggle')?.getAttribute('aria-expanded') === 'false' && !!${draft} && !!document.querySelector('.clipboard-latest')`);
   assert.equal(await evaluate(`document.querySelector('.clipboard-head-status .status-pill').textContent`), '同步中');
-  await click('.clipboard-collapse-toggle');
-  await ready(`!document.querySelector('#clipboard-panel-body').hidden`);
-  assert.equal(await evaluate(`localStorage.getItem('filebridge_clipboard_panel_collapsed')`), 'false');
-  console.log('CLIPBOARD_COLLAPSE_UI_OK toggle, compact header, status, persistence');
+  await click('.clipboard-history-toggle');
+  await ready(`!document.querySelector('#clipboard-history-body').inert`);
+  assert.equal(await evaluate(`localStorage.getItem('filebridge_clipboard_history_collapsed')`), 'false');
+  console.log('CLIPBOARD_HISTORY_COLLAPSE_UI_OK toggle, keep sync controls, status, persistence');
 }
