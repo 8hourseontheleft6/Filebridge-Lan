@@ -1307,7 +1307,7 @@ dependencies = [
 
 [[package]]
 name = "filebridge-lan"
-version = "1.7.0-preview.5"
+version = "1.7.0"
 dependencies = [
  "aes-gcm",
  "anyhow",
