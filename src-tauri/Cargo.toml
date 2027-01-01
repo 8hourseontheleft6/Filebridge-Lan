@@ -1,6 +1,6 @@
 [package]
 name = "filebridge-lan"
-version = "1.7.0-preview.4"
+version = "1.7.0-preview.5"
 description = "Filebridge-Lan：局域网文件传输（Tauri 桌面端）"
 authors = ["Filebridge-Lan contributors"]
 license = "MIT"
@@ -32,6 +32,7 @@ ed25519-dalek = { version = "2", features = ["rand_core"] }
 hkdf = "0.12"
 rand_core = { version = "0.6", features = ["getrandom"] }
 x25519-dalek = { version = "2", features = ["static_secrets"] }
+httpdate = "1"
 reqwest = { version = "0.13", default-features = false, features = ["json", "stream"] }
 tempfile = "3"
 uuid = { version = "1", features = ["v4"] }

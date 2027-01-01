@@ -65,9 +65,14 @@ export async function createConnectRequest(
   base = API_BASE,
   name = deviceDisplayName(),
 ): Promise<ConnectRequestCreated> {
-  return call(() =>
-    http.post<ConnectRequestCreated>(`${base}/api/connect/requests`, { name }, { timeoutMs: 8000 }),
+  const started = Date.now();
+  const created = await call(() =>
+    http.post<ConnectRequestCreated & { ttlMs?: number }>(`${base}/api/connect/requests`, { name }, { timeoutMs: 8000 }),
   );
+  // Older Hubs use a 60s default. The Hub decides approval and expiry.
+  const ttl = typeof created.ttlMs === 'number' && Number.isFinite(created.ttlMs)
+    ? Math.max(0, Math.min(created.ttlMs, 60_000)) : 60_000;
+  return { ...created, expiresAt: started + ttl };
 }
 
 export async function getConnectStatus(

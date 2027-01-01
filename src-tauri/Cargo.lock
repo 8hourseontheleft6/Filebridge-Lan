@@ -1307,7 +1307,7 @@ dependencies = [
 
 [[package]]
 name = "filebridge-lan"
-version = "1.7.0-preview.4"
+version = "1.7.0-preview.5"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -1317,6 +1317,7 @@ dependencies = [
  "ed25519-dalek",
  "futures-util",
  "hkdf",
+ "httpdate",
  "local-ip-address",
  "percent-encoding",
  "rand_core 0.6.4",

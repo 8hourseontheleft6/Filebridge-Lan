@@ -149,6 +149,19 @@ enum AutoAttempt {
     IdentityChanged,
 }
 
+// HTTP Date and expiresAt share the issuer's clock. Only the Hub authorizes
+// requests and enforces single use. Local deadlines schedule UI and cache expiry.
+fn issuer_time(response: &reqwest::Response) -> Option<u64> {
+    let date = response.headers().get(reqwest::header::DATE)?.to_str().ok()?;
+    let time = httpdate::parse_http_date(date).ok()?;
+    Some(time.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as u64)
+}
+
+fn local_deadline(expiry: u64, issuer: Option<u64>, now: u64, limit: u64) -> u64 {
+    let remaining = issuer.map_or(expiry.min(60_000), |time| expiry.saturating_sub(time));
+    now.saturating_add(remaining.min(limit))
+}
+
 fn http_client() -> Result<Client, String> {
     Client::builder()
         .no_proxy()
@@ -246,6 +259,7 @@ async fn create_challenge(
         .await
         .map_err(|_| "无法请求自动连接挑战".to_string())?;
     let status = response.status();
+    let issued = issuer_time(&response);
     let text = response.text().await.map_err(|_| "读取认证挑战失败".to_string())?;
     if !status.is_success() {
         let (_, _, message) = api_error(status, &text);
@@ -280,7 +294,8 @@ async fn create_challenge(
     );
     identity::verify_signature(&data.host_identity, &hello, &data.host_signature)
         .map_err(|_| "主机身份签名无效".to_string())?;
-    if data.expires_at <= identity::now_ms() {
+    let now = identity::now_ms();
+    if local_deadline(data.expires_at, issued, now, 30_000) <= now {
         return Err("认证挑战已过期".to_string());
     }
     let proof_transcript = identity::client_proof_transcript(
@@ -332,6 +347,7 @@ async fn try_auto_connect(
         .await
         .map_err(|_| "自动连接请求失败".to_string())?;
     let status = response.status();
+    let issued = issuer_time(&response);
     let text = response.text().await.map_err(|_| "读取自动连接结果失败".to_string())?;
     if !status.is_success() {
         let (_, code, message) = api_error(status, &text);
@@ -379,7 +395,9 @@ async fn try_auto_connect(
         &data.ciphertext,
         &data.nonce,
     )?;
-    if expires_at <= identity::now_ms() {
+    let now = identity::now_ms();
+    let expires_at = local_deadline(expires_at, issued, now, 3_600_000);
+    if expires_at <= now {
         return Err("自动连接授权已过期".to_string());
     }
     let _ = local.touch_connected(&host.fingerprint);
@@ -418,13 +436,15 @@ async fn create_manual_request(
         .await
         .map_err(|_| "创建连接请求失败".to_string())?;
     let status = response.status();
+    let issued = issuer_time(&response);
     let text = response.text().await.map_err(|_| "读取连接请求失败".to_string())?;
     if !status.is_success() {
         let (_, _, message) = api_error(status, &text);
         return Err(message);
     }
-    let created: ConnectRequestCreated =
+    let mut created: ConnectRequestCreated =
         serde_json::from_str(&text).map_err(|_| "连接请求格式无效".to_string())?;
+    created.expires_at = local_deadline(created.expires_at, issued, identity::now_ms(), 60_000);
     Ok((created, challenge.host_identity))
 }
 
@@ -440,12 +460,16 @@ async fn create_legacy_request(
         .await
         .map_err(|_| "创建连接请求失败".to_string())?;
     let status = response.status();
+    let issued = issuer_time(&response);
     let text = response.text().await.map_err(|_| "读取连接请求失败".to_string())?;
     if !status.is_success() {
         let (_, _, message) = api_error(status, &text);
         return Err(message);
     }
-    serde_json::from_str(&text).map_err(|_| "连接请求格式无效".to_string())
+    let mut created: ConnectRequestCreated =
+        serde_json::from_str(&text).map_err(|_| "连接请求格式无效".to_string())?;
+    created.expires_at = local_deadline(created.expires_at, issued, identity::now_ms(), 60_000);
+    Ok(created)
 }
 
 async fn poll_connect_request(
@@ -463,6 +487,7 @@ async fn poll_connect_request(
         .await
         .map_err(|_| "无法查询连接状态".to_string())?;
     let status = response.status();
+    let issued = issuer_time(&response);
     let text = response.text().await.map_err(|_| "读取连接状态失败".to_string())?;
     if !status.is_success() {
         let (_, _, message) = api_error(status, &text);
@@ -472,7 +497,7 @@ async fn poll_connect_request(
         serde_json::from_str(&text).map_err(|_| "连接状态格式无效".to_string())?;
     match data.status.as_str() {
         "pending" => Ok(PollOutcome::Pending(
-            data.expires_at.or(Some(pending.request_expires_at)),
+            Some(pending.request_expires_at),
         )),
         "denied" => Ok(PollOutcome::Denied),
         "expired" => Ok(PollOutcome::Expired),
@@ -519,7 +544,7 @@ async fn poll_connect_request(
             }
             Ok(PollOutcome::Approved {
                 token,
-                expires_at,
+                expires_at: local_deadline(expires_at, issued, identity::now_ms(), 43_200_000),
                 remembered,
             })
         }
@@ -773,6 +798,19 @@ pub async fn peer_connect_poll(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn peer_deadlines_use_issuer_clock_and_bound_cache_lifetime() {
+        let now = 100_000_000;
+        for remote in [now - 3_602_000, now, now + 3_602_000] {
+            for ttl in [30_000, 60_000, 3_600_000, 43_200_000] {
+                assert_eq!(local_deadline(remote + ttl, Some(remote), now, ttl), now + ttl);
+                assert_eq!(local_deadline(remote - 1, Some(remote), now, ttl), now);
+                assert_eq!(local_deadline(u64::MAX, Some(remote), now, ttl), now + ttl);
+            }
+        }
+        assert_eq!(local_deadline(now, None, now, 3_600_000), now + 60_000);
+    }
 
     #[test]
     fn auto_attempt_shapes_never_expose_tokens_for_untrusted_peers() {

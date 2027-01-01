@@ -34,6 +34,7 @@ pub(super) struct ConnectRequestCreated {
     request_id: String,
     request_secret: String,
     expires_at: u64,
+    ttl_ms: u64,
 }
 
 #[derive(Serialize)]
@@ -234,6 +235,7 @@ pub(super) async fn create_connect_request(
             request_id: id,
             request_secret: secret,
             expires_at: expires_ms,
+            ttl_ms: ttl.as_millis() as u64,
         }),
     ))
 }

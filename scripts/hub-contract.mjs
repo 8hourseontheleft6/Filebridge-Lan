@@ -257,6 +257,7 @@ async function runContract(hub) {
     body: { name: 'contract-a' },
   });
   expectStatus(created, 201, 'create connect request');
+  assert.equal(created.json.ttlMs, CONNECT_TTL_MS);
   const idA = created.json.requestId;
   const secretA = created.json.requestSecret;
   check(typeof idA === 'string' && idA.length > 10, 'requestId');

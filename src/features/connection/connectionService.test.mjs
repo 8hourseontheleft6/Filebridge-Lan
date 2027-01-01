@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
-import { decideConnectRequest, getConnectStatus } from '../../api/connectionApi.ts';
+import { createConnectRequest, decideConnectRequest, getConnectStatus } from '../../api/connectionApi.ts';
 import {
   PENDING_KEY,
   clearPendingRequest,
@@ -96,6 +96,23 @@ test('device display name comes from the user agent', () => {
   assert.equal(deviceDisplayName('Mozilla/5.0 (iPhone)'), 'iPhone / iPad');
   assert.equal(deviceDisplayName('Mozilla/5.0 (Linux)'), 'Linux 电脑');
   assert.equal(deviceDisplayName(''), '另一台电脑');
+});
+
+test('pending countdown tolerates clock skew in both directions', async () => {
+  const original = globalThis.fetch;
+  try {
+    for (const offset of [-3_602_000, 3_602_000]) {
+      for (const ttlMs of [5000, undefined]) {
+        const start = Date.now();
+        globalThis.fetch = async () => Response.json({ ...REQUEST, expiresAt: start + offset + 60_000, ttlMs });
+        const created = await createConnectRequest('', 'test');
+        const ttl = ttlMs ?? 60_000;
+        assert.ok(created.expiresAt >= start + ttl && created.expiresAt <= Date.now() + ttl);
+      }
+    }
+  } finally {
+    globalThis.fetch = original;
+  }
 });
 
 test('pending request round-trips through storage and expires', () => {

@@ -129,6 +129,7 @@ export async function handleCreateConnectRequest(req, res) {
     requestId: request.id,
     requestSecret: request.secret,
     expiresAt: request.expiresAt,
+    ttlMs: CONNECT_TTL_MS,
   });
 }
 
